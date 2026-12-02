@@ -79,9 +79,10 @@ jobs:
               exit 1
             fi
             certs="$("$apksigner" verify --print-certs "$apk")"
-            digest="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / {print $NF}' <<< "$certs")"
+            digest="$(awk '/ certificate SHA-256 digest: / {print tolower($NF)}' <<< "$certs" | sort -u)"
             if [[ "$digest" != "$RELEASE_CERT_SHA256" ]]; then
               echo "::error::APK $apk has an unexpected signing certificate"
+              printf '%s\n' "$certs"
               exit 1
             fi
           done
