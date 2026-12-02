@@ -66,7 +66,7 @@ jobs:
       - name: Verify APK versions and signing certificate
         env:
           RELEASE_TAG: ${{ needs.get_tag.outputs.tag }}
-          RELEASE_CERT_SHA256: a067a7595021a0edd6b82d355a979bddad8c0316990693812b1e7e14895d0593
+          RELEASE_CERT_SHA256: 33bea1286b8ee19e3a65d0cb622e1d7a8424f470e6e38661d7a93028cc0030dc
         run: |
           set -euo pipefail
           aapt2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
