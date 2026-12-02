@@ -6,8 +6,6 @@ import niaromi.gradle.getLatestCommitCount
 import niaromi.gradle.getLatestCommitSha
 import niaromi.gradle.getLatestCommitTime
 import niaromi.gradle.tasks.ReplaceShortcutsPlaceholderTask
-import java.io.FileInputStream
-import java.util.Properties
 
 plugins {
     alias(niaromix.plugins.android.application)
@@ -21,7 +19,11 @@ plugins {
     alias(libs.plugins.apollo)
 }
 
-val keystorePropertiesFile = layout.settingsDirectory.file("keystore.properties").asFile
+val isGitHubRelease = providers.gradleProperty("dist").orNull == "github"
+
+fun releaseSigningValue(name: String): String =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        ?: error("Missing $name for GitHub release signing")
 
 android {
     namespace = "niaromi"
@@ -46,38 +48,27 @@ android {
         }
     }
 
-    if (System.getenv("NIAROMI_GITHUB_RELEASE").toBoolean()) {
-        signingConfigs {
-            named("debug") {
-                storeFile = file(System.getenv("storeFile"))
-                storePassword = System.getenv("storePassword")
-                keyAlias = System.getenv("keyAlias")
-                keyPassword = System.getenv("keyPassword")
-            }
+    val githubReleaseSigning = if (isGitHubRelease) {
+        signingConfigs.create("githubRelease") {
+            storeFile = file(releaseSigningValue("storeFile"))
+            storePassword = releaseSigningValue("storePassword")
+            keyAlias = releaseSigningValue("keyAlias")
+            keyPassword = releaseSigningValue("keyPassword")
         }
-    } else if (keystorePropertiesFile.exists()) {
-        val keystoreProperties = FileInputStream(keystorePropertiesFile).use { Properties().apply { load(it) } }
-
-        signingConfigs {
-            named("debug") {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-            }
-        }
+    } else {
+        null
     }
 
     buildTypes {
         val debug = getByName("debug") {
-            applicationIdSuffix = ""
+            applicationIdSuffix = ".dev"
             isPseudoLocalesEnabled = true
         }
         val release = getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
 
-            signingConfig = debug.signingConfig
+            signingConfig = githubReleaseSigning ?: debug.signingConfig
 
             isProfileable = true
 
@@ -88,6 +79,7 @@ android {
 
         create("foss") {
             initWith(release)
+            signingConfig = debug.signingConfig
 
             applicationIdSuffix = ".foss"
 
@@ -95,6 +87,7 @@ android {
         }
         create("nightly") {
             initWith(release)
+            signingConfig = debug.signingConfig
 
             applicationIdSuffix = ".debug"
 
@@ -102,6 +95,7 @@ android {
         }
         create("benchmark") {
             initWith(release)
+            signingConfig = debug.signingConfig
 
             versionNameSuffix = "-benchmark"
             applicationIdSuffix = ".benchmark"

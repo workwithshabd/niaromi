@@ -4,8 +4,8 @@ on:
     tags:
       - v*
 
-env:
-  NIAROMI_GITHUB_RELEASE: true
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -27,6 +27,7 @@ jobs:
   build:
     if: github.repository == 'workwithshabd/niaromi'
     name: Build
+    environment: release
     runs-on: 'ubuntu-26.04'
     needs: get_tag
 
@@ -46,7 +47,11 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Decode signing keystore
-        run: echo "$SIGNING_KEY" | base64 -d > "${{ runner.temp }}/signing.keystore"
+        run: |
+          set -euo pipefail
+          : "${SIGNING_KEY:?Missing release signing keystore}"
+          umask 077
+          printf '%s' "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/signing.keystore"
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
 
@@ -58,17 +63,25 @@ jobs:
           keyAlias: ${{ secrets.ALIAS }}
           keyPassword: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Verify APK versions match the tag
+      - name: Verify APK versions and signing certificate
         env:
           RELEASE_TAG: ${{ needs.get_tag.outputs.tag }}
+          RELEASE_CERT_SHA256: a067a7595021a0edd6b82d355a979bddad8c0316990693812b1e7e14895d0593
         run: |
           set -euo pipefail
           aapt2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          apksigner="$(dirname "$aapt2")/apksigner"
           expected="${RELEASE_TAG#v}"
           for apk in app/build/outputs/apk/release/app-*-release.apk; do
             badging="$("$aapt2" dump badging "$apk")"
             if [[ "$badging" != *"versionName='$expected'"* ]]; then
               echo "::error::APK $apk does not match release tag $RELEASE_TAG"
+              exit 1
+            fi
+            certs="$("$apksigner" verify --print-certs "$apk")"
+            digest="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / {print $NF}' <<< "$certs")"
+            if [[ "$digest" != "$RELEASE_CERT_SHA256" ]]; then
+              echo "::error::APK $apk has an unexpected signing certificate"
               exit 1
             fi
           done
@@ -97,6 +110,8 @@ jobs:
   release:
     if: github.repository == 'workwithshabd/niaromi'
     name: Create GitHub Release
+    permissions:
+      contents: write
     runs-on: ubuntu-26.04
     needs: [get_tag, build]
 
