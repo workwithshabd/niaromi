@@ -37,7 +37,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import niaromi.app.di.appGraph
 import niaromi.core.common.i18n.stringResource
-import niaromi.core.navigation.CategoryListingRoute
 import niaromi.core.navigation.CategoryRoute
 import niaromi.core.navigation.GlobalSearchRoute
 import niaromi.core.navigation.LatestChaptersRoute
@@ -207,7 +206,6 @@ fun LibraryTab() {
                             ),
                         )
                     },
-                    onViewAll = { id, name -> navigator.push(CategoryListingRoute(id, name)) },
                     onSearchQueryChange = viewModel::search,
                     onAddTitle = { query -> navigator.push(GlobalSearchRoute(query)) },
                     onViewAllSources = { query -> navigator.push(GlobalSearchRoute(query, searchAllSources = true)) },

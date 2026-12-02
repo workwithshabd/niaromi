@@ -79,7 +79,6 @@ fun DiscoveryHomePager(
     allTitles: List<LibraryManga>,
     latestTitles: List<LibraryManga>,
     onClickManga: (Long, Long?, String?) -> Unit,
-    onViewAll: (Long, String) -> Unit,
     onLatestChapters: () -> Unit,
     onSearchSources: () -> Unit,
     onGettingStarted: () -> Unit,
@@ -223,10 +222,6 @@ fun DiscoveryHomePager(
                         }
                     }
                 }
-                TextButton(
-                    onClick = { onViewAll(selectedPage.id, selectedPage.name) },
-                    enabled = selectedPage.items.isNotEmpty(),
-                ) { Text("View all") }
             }
             HorizontalPager(
                 state = pager,
@@ -237,7 +232,7 @@ fun DiscoveryHomePager(
                 val page = pages.getOrNull(index) ?: return@HorizontalPager
                 val featured = remember(page.items) { page.items.take(4).takeIf { it.size == 4 }.orEmpty() }
                 val rows = remember(page.items, featured.size) {
-                    page.items.take(HOME_PREVIEW_SIZE).drop(featured.size).chunked(HOME_GRID_COLUMNS)
+                    page.items.drop(featured.size).chunked(HOME_GRID_COLUMNS)
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
