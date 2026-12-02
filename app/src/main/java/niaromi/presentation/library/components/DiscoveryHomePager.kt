@@ -119,7 +119,8 @@ fun DiscoveryHomePager(
         val heroHeight = (availableHeight * 0.46f).coerceAtMost(350.dp)
         val heroPixels = with(LocalDensity.current) { heroHeight.toPx().coerceAtLeast(1f) }
         val movePanel = remember(heroPixels) {
-            { pixels: Float ->
+            move@{ pixels: Float ->
+                if (pixels == 0f) return@move 0f
                 collapseAnimation?.cancel()
                 val before = collapsed
                 collapsed = (before - pixels / heroPixels).coerceIn(0f, 1f)
@@ -129,7 +130,14 @@ fun DiscoveryHomePager(
         val scroll = remember(movePanel) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                    Offset(0f, movePanel(available.y))
+                    Offset(0f, movePanel(available.y.coerceAtMost(0f)))
+
+                // Expand only after the titles list reaches its top.
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset = Offset(0f, movePanel(available.y.coerceAtLeast(0f)))
             }
         }
 
