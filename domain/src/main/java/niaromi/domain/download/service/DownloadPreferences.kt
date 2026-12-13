@@ -52,9 +52,9 @@ class DownloadPreferences(
         false,
     )
 
-    val parallelSourceLimit: Preference<Int> = preferenceStore.getInt("download_parallel_source_limit", 5)
+    val parallelSourceLimit: Preference<Int> = preferenceStore.getInt("download_parallel_source_limit", 1)
 
-    val parallelPageLimit: Preference<Int> = preferenceStore.getInt("download_parallel_page_limit", 5)
+    val parallelPageLimit: Preference<Int> = preferenceStore.getInt("download_parallel_page_limit", 2)
 
     val showChapterDownloadButtons: Preference<Boolean> = preferenceStore.getBoolean(
         "show_chapter_download_buttons",
