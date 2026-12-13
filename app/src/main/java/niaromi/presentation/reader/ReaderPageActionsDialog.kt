@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,12 +21,12 @@ import niaromi.icons.materialsymbols.rounded.ContentCopy
 import niaromi.icons.materialsymbols.rounded.Photo
 import niaromi.icons.materialsymbols.rounded.Save
 import niaromi.icons.materialsymbols.rounded.Share
-import niaromi.presentation.components.AdaptiveSheet
 import niaromi.presentation.core.components.ActionButton
 import niaromi.presentation.core.components.material.padding
 import niaromi.presentation.core.i18n.stringResource
 import tachiyomi.i18n.MR
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderPageActionsDialog(
     onDismissRequest: () -> Unit,
@@ -34,7 +36,7 @@ fun ReaderPageActionsDialog(
 ) {
     var showSetCoverDialog by remember { mutableStateOf(false) }
 
-    AdaptiveSheet(onDismissRequest = onDismissRequest) {
+    ModalBottomSheet(onDismissRequest = onDismissRequest) {
         Row(
             modifier = Modifier.padding(vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),

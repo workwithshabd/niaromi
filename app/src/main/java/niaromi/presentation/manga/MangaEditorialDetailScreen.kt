@@ -39,10 +39,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -122,6 +125,7 @@ import niaromi.ui.manga.MangaViewModel
 import niaromi.util.chapter.chapterToContinue
 import niaromi.util.system.toast
 import kotlin.math.absoluteValue
+import niaromi.data.download.model.Download as ChapterDownload
 
 private val DetailBg: Color
     @Composable get() = MaterialTheme.colorScheme.background
@@ -236,6 +240,8 @@ fun MangaEditorialDetailScreen(
     var selectedChapterForMenu by remember { mutableStateOf<Chapter?>(null) }
     var chapterToMigrate by remember { mutableStateOf<Chapter?>(null) }
     val downloadPreferences = remember { context.appGraph.downloadPreferences }
+    val queue by graph.downloadManager.queueState.collectAsStateWithLifecycle()
+    val downloads = remember(queue) { queue.associateBy { it.chapter.id } }
     val showChapterDownloadButtons by downloadPreferences.showChapterDownloadButtons.collectAsState()
 
     val currentPageManga = carouselMangaList.getOrNull(pagerState.currentPage) ?: state.manga
@@ -721,7 +727,7 @@ fun MangaEditorialDetailScreen(
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant,
                                 thickness = 0.5.dp,
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(vertical = 4.dp),
                             )
                         }
                     }
@@ -766,6 +772,7 @@ fun MangaEditorialDetailScreen(
                                     selectedChapterForMenu = chapter
                                 },
                                 showDownloadButton = showChapterDownloadButtons,
+                                download = downloads[chapter.id],
                                 isDownloaded = isDownloaded,
                                 onDownloadClick = {
                                     if (chapterItem != null && onDownloadChapter != null) {
@@ -786,7 +793,6 @@ fun MangaEditorialDetailScreen(
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                 thickness = 0.5.dp,
-                                modifier = Modifier.padding(horizontal = 24.dp),
                             )
                         }
                     }
@@ -911,6 +917,7 @@ fun MangaEditorialChapterRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
     showDownloadButton: Boolean = false,
+    download: ChapterDownload? = null,
     isDownloaded: Boolean = false,
     onDownloadClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
@@ -1004,18 +1011,18 @@ fun MangaEditorialChapterRow(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            if (chapter.read) {
-                Text(
-                    text = "Read",
-                    style = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
-                        fontSize = 12.sp,
-                        color = DetailMuted,
-                    ),
-                )
-            }
             if (showDownloadButton) {
-                if (isDownloaded) {
+                val status = download?.statusFlow?.collectAsStateWithLifecycle()?.value
+                val pending = status == ChapterDownload.State.QUEUE || status == ChapterDownload.State.DOWNLOADING
+                if (download != null && pending) {
+                    val progress by download.progressFlow.collectAsStateWithLifecycle(initialValue = download.progress)
+                    val bar = Modifier.width(36.dp).height(4.dp)
+                    if (progress == 0) {
+                        LinearProgressIndicator(modifier = bar)
+                    } else {
+                        LinearProgressIndicator(progress = { progress / 100f }, modifier = bar)
+                    }
+                } else if (isDownloaded || status == ChapterDownload.State.DOWNLOADED) {
                     IconButton(
                         onClick = { onDeleteClick?.invoke() },
                         modifier = Modifier.size(28.dp),
@@ -1045,6 +1052,7 @@ fun MangaEditorialChapterRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChapterActionMenuDialog(
     chapter: Chapter,
@@ -1057,11 +1065,11 @@ fun ChapterActionMenuDialog(
     onDownload: () -> Unit,
     onMigrateChapter: () -> Unit = {},
 ) {
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(20.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = {
+    ModalBottomSheet(onDismissRequest = onDismissRequest) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = chapter.name,
                 style = TextStyle(
@@ -1073,65 +1081,50 @@ fun ChapterActionMenuDialog(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (!chapter.read) {
-                    ChapterActionRow(
-                        title = "Mark as read",
-                        icon = MaterialSymbols.Rounded.Check,
-                        onClick = onMarkAsRead,
-                    )
-                } else {
-                    ChapterActionRow(
-                        title = "Mark as unread",
-                        icon = MaterialSymbols.Rounded.Close,
-                        onClick = onMarkAsUnread,
-                    )
-                }
-
+            if (!chapter.read) {
                 ChapterActionRow(
-                    title = "Mark chapters below as read",
-                    icon = MaterialSymbols.Rounded.DoneAll,
-                    onClick = onMarkChaptersBelowAsRead,
+                    title = "Mark as read",
+                    icon = MaterialSymbols.Rounded.Check,
+                    onClick = onMarkAsRead,
                 )
-
-                if (isDownloaded) {
-                    ChapterActionRow(
-                        title = "Delete download",
-                        icon = MaterialSymbols.Rounded.Delete,
-                        onClick = onDeleteDownload,
-                    )
-                } else {
-                    ChapterActionRow(
-                        title = "Download",
-                        icon = MaterialSymbols.Rounded.Download,
-                        onClick = onDownload,
-                    )
-                }
-
+            } else {
                 ChapterActionRow(
-                    title = "Migrate to another extension",
-                    icon = MaterialSymbols.Rounded.Sync,
-                    onClick = onMigrateChapter,
+                    title = "Mark as unread",
+                    icon = MaterialSymbols.Rounded.Close,
+                    onClick = onMarkAsUnread,
                 )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(
-                    text = "Cancel",
-                    style = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
-                        color = DetailMuted,
-                    ),
+
+            ChapterActionRow(
+                title = "Mark chapters below as read",
+                icon = MaterialSymbols.Rounded.DoneAll,
+                onClick = onMarkChaptersBelowAsRead,
+            )
+
+            if (isDownloaded) {
+                ChapterActionRow(
+                    title = "Delete download",
+                    icon = MaterialSymbols.Rounded.Delete,
+                    onClick = onDeleteDownload,
+                )
+            } else {
+                ChapterActionRow(
+                    title = "Download",
+                    icon = MaterialSymbols.Rounded.Download,
+                    onClick = onDownload,
                 )
             }
-        },
-    )
+
+            ChapterActionRow(
+                title = "Migrate to another extension",
+                icon = MaterialSymbols.Rounded.Sync,
+                onClick = onMigrateChapter,
+            )
+            TextButton(onClick = onDismissRequest, modifier = Modifier.align(Alignment.End)) {
+                Text("Cancel")
+            }
+        }
+    }
 }
 
 @Composable
