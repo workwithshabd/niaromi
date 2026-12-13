@@ -1,6 +1,5 @@
 package niaromi.presentation.core.components.material
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
@@ -52,15 +51,17 @@ fun PullRefresh(
     ) {
         content()
 
-        PullToRefreshDefaults.Indicator(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(indicatorPadding),
-            isRefreshing = refreshing,
-            state = state,
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (state !is SpringRefreshState) {
+            PullToRefreshDefaults.Indicator(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(indicatorPadding),
+                isRefreshing = refreshing,
+                state = state,
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -96,14 +97,14 @@ fun rememberSpringRefreshState(): SpringRefreshState {
 @Composable
 fun rememberRefreshPull(state: SpringRefreshState, refreshing: Boolean = false): State<Float> =
     animateFloatAsState(
-        targetValue = if (refreshing) 0f else state.dragFraction.coerceIn(0f, 1.35f),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (refreshing) 0f else state.dragFraction.coerceIn(0f, 1.6f),
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 115f),
         label = "Refresh spring",
     )
 
 fun Modifier.refreshStretch(pull: State<Float>): Modifier = graphicsLayer {
     val distance = pull.value
-    translationY = 22.dp.toPx() * distance
+    translationY = 36.dp.toPx() * distance
     transformOrigin = TransformOrigin(0.5f, 0f)
     scaleX = 1f - 0.025f * distance
     scaleY = 1f + 0.045f * distance
