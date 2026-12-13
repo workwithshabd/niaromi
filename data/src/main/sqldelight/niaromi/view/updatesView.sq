@@ -70,7 +70,7 @@ AND (
         )
     )
 )
-ORDER BY dateFetch DESC
+ORDER BY dateFetch DESC, chapterId DESC
 LIMIT :limit;
 
 getReadUpdates:

@@ -65,11 +65,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import niaromi.domain.library.model.LibraryManga
-import niaromi.domain.manga.model.asMangaCover
 import niaromi.presentation.components.DropdownMenu
 import niaromi.presentation.core.components.material.SpringRefreshState
 import niaromi.presentation.core.components.material.rememberRefreshPull
 import niaromi.presentation.manga.components.MangaCover
+import niaromi.ui.updates.UpdatesItem
 import kotlin.math.roundToInt
 
 @Composable
@@ -77,7 +77,7 @@ fun DiscoveryHomePager(
     sections: List<DiscoveryCategorySection>,
     refreshState: SpringRefreshState,
     allTitles: List<LibraryManga>,
-    latestTitles: List<LibraryManga>,
+    latestUpdates: List<UpdatesItem>,
     onClickManga: (Long, Long?, String?) -> Unit,
     onLatestChapters: () -> Unit,
     onSearchSources: () -> Unit,
@@ -97,8 +97,6 @@ fun DiscoveryHomePager(
     val panel = MaterialTheme.colorScheme.surface
     val pull by rememberRefreshPull(refreshState)
     val selectedPage = pages[pager.currentPage.coerceIn(pages.indices)]
-    val heroSection =
-        remember(latestTitles) { DiscoveryCategorySection(LATEST_CHAPTERS_SECTION_ID, "Latest Chapters", latestTitles) }
     var sectionMenuOpen by remember { mutableStateOf(false) }
     var collapsed by remember { mutableFloatStateOf(0f) }
     var collapseAnimation by remember { mutableStateOf<Job?>(null) }
@@ -152,7 +150,7 @@ fun DiscoveryHomePager(
                     orientation = Orientation.Vertical,
                 )
                 .graphicsLayer {
-                    translationY = -(heroPixels * 0.15f + SearchHeaderHeight.toPx()) * collapsed + 22.dp.toPx() * pull
+                    translationY = -(heroPixels * 0.15f + SearchHeaderHeight.toPx()) * collapsed + 38.dp.toPx() * pull
                     alpha = 1f - collapsed
                     transformOrigin = TransformOrigin(0.5f, 0f)
                     scaleX = 1f - 0.025f * pull
@@ -162,8 +160,8 @@ fun DiscoveryHomePager(
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ) {
             LatestChaptersSummary(
-                section = heroSection,
-                onClickManga = { onClickManga(it.id, heroSection.id, heroSection.name) },
+                updates = latestUpdates,
+                onClickManga = { onClickManga(it, LATEST_CHAPTERS_SECTION_ID, "Latest Chapters") },
                 onOpen = onLatestChapters,
             )
         }
@@ -173,7 +171,7 @@ fun DiscoveryHomePager(
                 .fillMaxWidth()
                 .height(availableHeight)
                 .offset {
-                    val panelTop = SearchHeaderHeight.toPx() + heroPixels * (1f - collapsed) + 28.dp.toPx() * pull
+                    val panelTop = SearchHeaderHeight.toPx() + heroPixels * (1f - collapsed) + 50.dp.toPx() * pull
                     IntOffset(0, panelTop.roundToInt())
                 }
                 .nestedScroll(scroll)
@@ -270,12 +268,9 @@ fun DiscoveryHomePager(
                                     featured.chunked(2).forEach { covers ->
                                         Row(horizontalArrangement = Arrangement.spacedBy(HOME_GRID_GAP)) {
                                             covers.forEach { item ->
-                                                MangaCover.Book(
-                                                    data = item.manga.asMangaCover(),
+                                                EditorialMangaCard(
+                                                    item = item,
                                                     modifier = Modifier.weight(1f),
-                                                    contentDescription = item.manga.title,
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    contentScale = ContentScale.Crop,
                                                     onClick = { onClickManga(item.id, page.id, page.name) },
                                                 )
                                             }
@@ -317,7 +312,7 @@ fun DiscoveryHomePager(
     }
 }
 
-private const val HOME_PREVIEW_SIZE = 8
+private const val HOME_PREVIEW_SIZE = 10
 private const val HOME_GRID_COLUMNS = 4
 private val HOME_GRID_GAP = 8.dp
 
@@ -326,15 +321,17 @@ private fun DiscoveryCategorySection.navigationKey(): String =
 
 @Composable
 private fun LatestChaptersSummary(
-    section: DiscoveryCategorySection,
-    onClickManga: (LibraryManga) -> Unit,
+    updates: List<UpdatesItem>,
+    onClickManga: (Long) -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val buttonColors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)
     val covers = rememberLazyListState()
-    val preview = remember(section.items) { section.items.take(HOME_PREVIEW_SIZE) }
-    LaunchedEffect(preview.firstOrNull()?.id) {
+    val preview = remember(updates) {
+        updates.groupBy { it.update.mangaId }.values.take(HOME_PREVIEW_SIZE)
+    }
+    LaunchedEffect(preview.firstOrNull()?.first()?.update?.mangaId) {
         covers.scrollToItem(0)
     }
     Column(
@@ -354,22 +351,37 @@ private fun LatestChaptersSummary(
         }
         if (preview.isNotEmpty()) Spacer(Modifier.height(16.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            val coverWidth = (maxWidth / 3.65f).coerceAtMost(118.dp).coerceAtMost(maxHeight * 2f / 3f)
+            val titleHeight = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
+            val coverWidth = (maxWidth / 3.65f).coerceAtMost(118.dp)
+                .coerceAtMost((maxHeight - titleHeight - 4.dp) * 2f / 3f)
             if (coverWidth >= 32.dp) {
                 LazyRow(
                     state = covers,
                     contentPadding = PaddingValues(horizontal = 22.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    items(preview, key = { it.id }) { item ->
-                        MangaCover.Book(
-                            data = item.manga.asMangaCover(),
-                            modifier = Modifier.width(coverWidth),
-                            contentDescription = item.manga.title,
-                            shape = RoundedCornerShape(10.dp),
-                            onClick = { onClickManga(item) },
-                            contentScale = ContentScale.Crop,
-                        )
+                    items(preview, key = { it.first().update.mangaId }) { chapters ->
+                        val title = chapters.first().update
+                        Column(Modifier.width(coverWidth)) {
+                            Box {
+                                MangaCover.Book(
+                                    data = title.coverData,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentDescription = title.mangaTitle,
+                                    shape = RoundedCornerShape(10.dp),
+                                    onClick = { onClickManga(title.mangaId) },
+                                    contentScale = ContentScale.Crop,
+                                )
+                                LatestChapterActions(chapters)
+                            }
+                            Text(
+                                text = title.mangaTitle,
+                                modifier = Modifier.padding(top = 4.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

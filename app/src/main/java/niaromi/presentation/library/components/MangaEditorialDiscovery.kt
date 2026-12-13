@@ -66,6 +66,7 @@ import niaromi.presentation.manga.components.MangaCover
 import niaromi.ui.library.ExtensionSearchResult
 import niaromi.ui.library.ExtensionSearchState
 import niaromi.ui.library.LibraryItem
+import niaromi.ui.updates.UpdatesItem
 
 private val EditorialBg: Color
     @Composable get() = MaterialTheme.colorScheme.background
@@ -86,7 +87,7 @@ private val EditorialCardBorder: Color
 fun MangaEditorialDiscovery(
     categories: List<Category>,
     favorites: List<LibraryItem>,
-    latestTitleIds: List<Long>,
+    latestUpdates: List<UpdatesItem>,
     searchQuery: String?,
     contentPadding: PaddingValues,
     getItemsForCategory: (Category) -> List<LibraryItem>,
@@ -107,11 +108,6 @@ fun MangaEditorialDiscovery(
         buildDiscoverySections(categories, favorites.map { it.libraryManga }, sort) { category ->
             getItemsForCategory(category).map { it.libraryManga }
         }
-    }
-
-    val latestTitles = remember(favorites, latestTitleIds) {
-        val byId = favorites.associateBy { it.libraryManga.id }
-        latestTitleIds.mapNotNull { byId[it]?.libraryManga }
     }
 
     val matchingFavorites = remember(favorites, searchQuery) {
@@ -138,7 +134,6 @@ fun MangaEditorialDiscovery(
             refreshing = false,
             enabled = searchQuery.isNullOrBlank(),
             state = refreshState,
-            indicatorPadding = PaddingValues(top = contentPadding.calculateTopPadding() + 36.dp),
             onRefresh = {
                 scope.launch {
                     onRefresh()
@@ -155,7 +150,7 @@ fun MangaEditorialDiscovery(
                             sections = sections,
                             refreshState = refreshState,
                             allTitles = allTitles,
-                            latestTitles = latestTitles,
+                            latestUpdates = latestUpdates,
                             onClickManga = onClickManga,
                             onLatestChapters = onLatestChapters,
                             onSearchSources = { onAddTitle("") },
@@ -391,6 +386,8 @@ fun EditorialMangaCard(
                 data = item.manga.asMangaCover(),
                 modifier = Modifier.fillMaxSize(),
             )
+            UnreadBadge(item.unreadCount, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            ResumeReadingButton(item.manga, Modifier.align(Alignment.BottomEnd))
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -402,20 +399,6 @@ fun EditorialMangaCard(
             color = EditorialText,
             minLines = 2,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        val unread = item.unreadCount
-        val subText = when {
-            unread > 0 -> "$unread unread"
-            item.manga.status.toInt() == 2 -> "Completed"
-            else -> item.manga.author?.ifBlank { null } ?: "In Library"
-        }
-        Text(
-            text = subText,
-            style = MaterialTheme.typography.labelSmall,
-            color = EditorialMuted,
-            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -490,6 +473,7 @@ fun EditorialSearchResultItem(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        ResumeReadingButton(item.libraryManga.manga)
     }
 }
 

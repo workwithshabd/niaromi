@@ -67,11 +67,15 @@ import niaromi.presentation.components.AppBarActions
 import niaromi.presentation.core.components.FastScrollLazyColumn
 import niaromi.presentation.core.components.material.PullRefresh
 import niaromi.presentation.core.components.material.Scaffold
+import niaromi.presentation.core.components.material.refreshStretch
+import niaromi.presentation.core.components.material.rememberRefreshPull
+import niaromi.presentation.core.components.material.rememberSpringRefreshState
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.screens.EmptyScreen
 import niaromi.presentation.core.screens.LoadingScreen
 import niaromi.presentation.core.theme.active
 import niaromi.presentation.library.components.EditorialSearchBar
+import niaromi.presentation.library.components.LatestChapterActions
 import niaromi.presentation.manga.components.ChapterDownloadAction
 import niaromi.presentation.manga.components.MangaBottomActionMenu
 import niaromi.presentation.manga.components.MangaCover
@@ -160,7 +164,9 @@ fun UpdateScreen(
                         placeholder = "Search latest chapters",
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                     )
+                    val refreshState = rememberSpringRefreshState()
                     PullRefresh(
+                        state = refreshState,
                         refreshing = false,
                         onRefresh = { scope.launch { onUpdateLibrary() } },
                         enabled = !state.selectionMode,
@@ -168,7 +174,7 @@ fun UpdateScreen(
                     ) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(96.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().refreshStretch(rememberRefreshPull(refreshState)),
                             contentPadding = PaddingValues(
                                 start = 20.dp,
                                 end = 20.dp,
@@ -219,12 +225,15 @@ fun UpdateScreen(
                                             onLongClick = { chapterMenuId = first.update.mangaId },
                                         ),
                                 ) {
-                                    MangaCover.Book(
-                                        data = first.update.coverData,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentDescription = first.update.mangaTitle,
-                                        shape = MaterialTheme.shapes.extraSmall,
-                                    )
+                                    Box {
+                                        MangaCover.Book(
+                                            data = first.update.coverData,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentDescription = first.update.mangaTitle,
+                                            shape = MaterialTheme.shapes.extraSmall,
+                                        )
+                                        LatestChapterActions(chapters, selectionMode = state.selectionMode)
+                                    }
                                     Column(Modifier.padding(8.dp)) {
                                         Text(
                                             first.update.mangaTitle,
@@ -233,10 +242,6 @@ fun UpdateScreen(
                                             minLines = 2,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            if (chapters.size == 1) "1 chapter" else "${chapters.size} chapters",
-                                            style = MaterialTheme.typography.labelSmall,
                                         )
                                     }
                                 }

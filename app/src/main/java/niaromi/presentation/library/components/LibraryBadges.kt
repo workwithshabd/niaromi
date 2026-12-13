@@ -3,6 +3,7 @@ package niaromi.presentation.library.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import niaromi.icons.materialsymbols.MaterialSymbols
 import niaromi.icons.materialsymbols.rounded.Folder
@@ -21,9 +22,9 @@ internal fun DownloadsBadge(count: Int) {
 }
 
 @Composable
-internal fun UnreadBadge(count: Long) {
+internal fun UnreadBadge(count: Long, modifier: Modifier = Modifier) {
     if (count > 0) {
-        Badge(text = "$count")
+        Badge(text = "$count", modifier = modifier)
     }
 }
 

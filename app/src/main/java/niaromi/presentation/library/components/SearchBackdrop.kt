@@ -31,7 +31,7 @@ internal fun Modifier.searchBackdrop(scrolled: Boolean): Modifier {
     val effect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
 
     return drawWithContent {
-        val band = (SearchHeaderHeight + 48.dp).toPx().coerceAtMost(size.height)
+        val band = SearchHeaderHeight.toPx().coerceAtMost(size.height)
         if (band < 1f || size.width < 1f) {
             drawContent()
             return@drawWithContent

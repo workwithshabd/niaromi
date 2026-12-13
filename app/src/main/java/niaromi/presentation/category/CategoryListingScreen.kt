@@ -71,6 +71,7 @@ import niaromi.presentation.library.components.DiscoverySortMenu
 import niaromi.presentation.library.components.EditorialSearchBar
 import niaromi.presentation.library.components.LATEST_CHAPTERS_SECTION_ID
 import niaromi.presentation.library.components.NO_GENRE_SECTION_ID
+import niaromi.presentation.library.components.ResumeReadingButton
 import niaromi.presentation.library.components.buildDiscoverySections
 import niaromi.presentation.library.components.sortDiscoveryTitles
 import niaromi.presentation.manga.components.MangaCover
@@ -291,12 +292,15 @@ fun CategoryMangaGridItem(
     Column(
         modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
     ) {
-        MangaCover.Book(
-            data = item.asMangaCover(),
-            contentDescription = item.title,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(6.dp),
-        )
+        Box {
+            MangaCover.Book(
+                data = item.asMangaCover(),
+                contentDescription = item.title,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(6.dp),
+            )
+            ResumeReadingButton(item, Modifier.align(Alignment.BottomEnd))
+        }
         if (displayMode == LibraryDisplayMode.CoverOnlyGrid) return@Column
         val comfortable = displayMode == LibraryDisplayMode.ComfortableGrid
         val subtitle = item.author?.ifBlank { null } ?: item.artist

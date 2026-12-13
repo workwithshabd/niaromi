@@ -44,7 +44,7 @@ fun List<Chapter>.chapterToContinue(history: List<History>): Chapter? {
     val lastReadIndex = ordered.indexOfFirst { it.id == lastReadId }
     if (lastReadIndex >= 0) {
         val chapter = ordered[lastReadIndex]
-        if (!chapter.read && chapter.lastPageRead > 0) return chapter
+        if (!chapter.read) return chapter
         return ordered.getOrNull(lastReadIndex + 1) ?: chapter
     }
     return ordered.firstOrNull { !it.read } ?: ordered.lastOrNull()

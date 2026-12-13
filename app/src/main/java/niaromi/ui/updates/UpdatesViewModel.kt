@@ -52,6 +52,7 @@ import niaromi.domain.chapter.interactor.SetReadStatus
 import niaromi.domain.chapter.interactor.UpdateChapter
 import niaromi.domain.chapter.model.ChapterUpdate
 import niaromi.domain.library.service.LibraryPreferences
+import niaromi.domain.manga.interactor.GetLibraryManga
 import niaromi.domain.manga.interactor.GetManga
 import niaromi.domain.manga.model.applyFilter
 import niaromi.domain.source.service.SourceManager
@@ -77,6 +78,7 @@ class UpdatesViewModel(
     private val updateChapter: UpdateChapter,
     private val setReadStatus: SetReadStatus,
     private val getUpdates: GetUpdates,
+    getLibraryManga: GetLibraryManga,
     private val getManga: GetManga,
     private val getChapter: GetChapter,
     private val libraryPreferences: LibraryPreferences,
@@ -160,6 +162,10 @@ class UpdatesViewModel(
         }
         .distinctUntilChanged()
 
+    private val unreadByTitle = getLibraryManga.subscribe()
+        .map { library -> library.associate { it.id to it.unreadCount } }
+        .distinctUntilChanged()
+
     private val updateItems = combine(
         // needed for SQL filters (unread, started, bookmarked, etc)
         getUpdatesItemPreferenceFlow()
@@ -186,6 +192,9 @@ class UpdatesViewModel(
             .toUpdateItems()
             .applyFilters(itemPreferences)
     }
+        .combine(unreadByTitle) { items, counts ->
+            items.map { it.copy(totalUnread = counts[it.update.mangaId]) }
+        }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
 
@@ -531,4 +540,5 @@ data class UpdatesItem(
     val downloadStateProvider: () -> Download.State,
     val downloadProgressProvider: () -> Int,
     val selected: Boolean = false,
+    val totalUnread: Long? = null,
 )
