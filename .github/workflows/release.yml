@@ -73,6 +73,12 @@ jobs:
           apksigner="$(dirname "$aapt2")/apksigner"
           expected="${RELEASE_TAG#v}"
           for apk in app/build/outputs/apk/release/app-*-release.apk; do
+            for asset in baseline.prof baseline.profm; do
+              if ! unzip -p "$apk" "assets/dexopt/$asset" | grep -a . >/dev/null; then
+                echo "::error::APK $apk is missing $asset"
+                exit 1
+              fi
+            done
             badging="$("$aapt2" dump badging "$apk")"
             if [[ "$badging" != *"versionName='$expected'"* ]]; then
               echo "::error::APK $apk does not match release tag $RELEASE_TAG"

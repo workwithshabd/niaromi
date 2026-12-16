@@ -80,6 +80,8 @@ interface AppGraph : ViewModelGraph {
 
     val context: Context
 
+    val benchmarkSeeder: niaromi.data.database.BenchmarkDatabaseSeeder
+
     val viewModelFactory: MetroViewModelFactory
 
     val basePreferences: BasePreferences
@@ -130,6 +132,7 @@ interface AppGraph : ViewModelGraph {
     val createCategoryWithName: niaromi.domain.category.interactor.CreateCategoryWithName
     val setMangaCategories: niaromi.domain.category.interactor.SetMangaCategories
     val getCategories: GetCategories
+    val getMangaWithChapters: niaromi.domain.manga.interactor.GetMangaWithChapters
     val getChaptersByMangaId: GetChaptersByMangaId
     val migrateChapter: niaromi.domain.chapter.interactor.MigrateChapter
     val networkToLocalManga: NetworkToLocalManga

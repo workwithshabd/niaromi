@@ -4,7 +4,6 @@ import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -24,23 +23,22 @@ class BaselineProfileGenerator {
             pressHome()
             startActivityAndWait()
 
-            device.waitAndClick(By.text("Updates"))
+            device.awaitHome()
+            val x = device.displayWidth / 2
+            val bottom = device.displayHeight * 4 / 5
+            val top = device.displayHeight / 4
+            repeat(3) { device.swipe(x, bottom, x, top, 32) }
             device.waitForIdle()
-
-            device.waitAndClick(By.text("History"))
-            device.waitForIdle()
-
-            device.waitAndClick(By.text("Browse"))
-            device.waitForIdle()
-            device.waitAndClick(By.text("Extensions"))
-            device.waitForIdle()
-
-            device.waitAndClick(By.text("More"))
+            repeat(3) { device.swipe(x, top, x, bottom, 32) }
             device.waitForIdle()
         }
     }
 }
 
-private fun UiDevice.waitAndClick(by: BySelector) {
-    wait(Until.findObject(by), 60_000).click()
+internal fun UiDevice.awaitHome() {
+    if (wait(Until.hasObject(By.text("Next")), 3_000)) {
+        findObject(By.text("Next")).click()
+        checkNotNull(wait(Until.findObject(By.text("Get started")), 10_000)).click()
+    }
+    check(wait(Until.hasObject(By.text("All titles")), 15_000)) { "Home did not load" }
 }
