@@ -81,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import niaromi.app.di.appGraph
@@ -89,7 +91,10 @@ import niaromi.core.navigation.CategoryRoute
 import niaromi.core.navigation.LocalNavigator
 import niaromi.domain.category.model.Category
 import niaromi.domain.chapter.model.Chapter
+import niaromi.domain.chapter.service.calculateChapterGap
 import niaromi.domain.chapter.service.latestChapterFirst
+import niaromi.domain.library.model.LibraryManga
+import niaromi.domain.library.service.LibraryPreferences
 import niaromi.domain.manga.model.Manga
 import niaromi.domain.manga.model.asMangaCover
 import niaromi.icons.materialsymbols.MaterialSymbols
@@ -119,7 +124,10 @@ import niaromi.presentation.library.components.buildDiscoverySections
 import niaromi.presentation.library.components.sortDiscoveryTitles
 import niaromi.presentation.manga.DownloadAction
 import niaromi.presentation.manga.components.ChapterDownloadAction
+import niaromi.presentation.manga.components.ChapterSwipeActions
 import niaromi.presentation.manga.components.MangaCover
+import niaromi.presentation.manga.components.MissingChapterCountListItem
+import niaromi.source.local.isLocal
 import niaromi.ui.manga.ChapterList
 import niaromi.ui.manga.MangaViewModel
 import niaromi.util.chapter.chapterToContinue
@@ -139,7 +147,13 @@ private val DetailMuted: Color
 private val ButtonPrimary: Color
     @Composable get() = MaterialTheme.colorScheme.primary
 
-private data class CarouselPage(val section: DiscoveryCategorySection?, val manga: Manga)
+private data class CarouselPage(
+    val section: DiscoveryCategorySection?,
+    val manga: Manga,
+    val summary: LibraryManga? = null,
+) {
+    constructor(section: DiscoveryCategorySection?, title: LibraryManga) : this(section, title.manga, title)
+}
 
 @Composable
 fun MangaEditorialDetailScreen(
@@ -147,8 +161,12 @@ fun MangaEditorialDetailScreen(
     fromSearch: Boolean = false,
     categoryName: String? = null,
     sectionId: Long? = null,
+    latestTitleIds: List<Long> = emptyList(),
     navigateUp: () -> Unit,
     onContinueReading: () -> Unit,
+    chapterSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
+    chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
+    onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
     onChapterClicked: (Chapter) -> Unit,
     onAddToLibraryClicked: () -> Unit,
     onShareClicked: (() -> Unit)?,
@@ -171,9 +189,25 @@ fun MangaEditorialDetailScreen(
     val context = LocalContext.current
     val initialManga = remember { state.manga }
     val graph = context.appGraph
-    val carousel by produceState<List<CarouselPage>?>(null, initialManga.id, sectionId, categoryName, fromSearch) {
+    val carousel by produceState<List<CarouselPage>?>(
+        null,
+        initialManga.id,
+        sectionId,
+        categoryName,
+        latestTitleIds,
+        fromSearch,
+    ) {
         if (fromSearch || !initialManga.favorite || (sectionId == null && initialManga.primaryGenre == null)) {
             value = listOf(CarouselPage(null, initialManga))
+            return@produceState
+        }
+        if (latestTitleIds.isNotEmpty()) {
+            val library = withContext(Dispatchers.IO) {
+                (graph.getLibraryManga.cached ?: graph.getLibraryManga.await()).associateBy { it.id }
+            }
+            val ordered = latestTitleIds.mapNotNull { id -> library[id]?.let { CarouselPage(null, it) } }
+            value = ordered.takeIf { titles -> titles.any { it.manga.id == initialManga.id } }
+                ?: listOf(CarouselPage(null, initialManga))
             return@produceState
         }
         if (sectionId == 0L) {
@@ -185,7 +219,7 @@ fun MangaEditorialDetailScreen(
                 )
             }
             value = if (titles.any { it.id == initialManga.id }) {
-                titles.map { CarouselPage(null, it.manga) }
+                titles.map { CarouselPage(null, it) }
             } else {
                 listOf(CarouselPage(null, initialManga))
             }
@@ -203,8 +237,15 @@ fun MangaEditorialDetailScreen(
             value = listOf(CarouselPage(null, initialManga))
             return@produceState
         }
-        val titles = sections.drop(start).flatMap { section -> section.items.map { CarouselPage(section, it.manga) } }
-            .distinctBy { it.manga.id }
+        val titles = sections.drop(start).flatMap { section ->
+            val items = if (section.id > 0L && graph.libraryPreferences.categorizedDisplaySettings.get()) {
+                val sort = graph.libraryPreferences.discoverySortFor(section.id).get()
+                sortDiscoveryTitles(section.items, sort, section.id)
+            } else {
+                section.items
+            }
+            items.map { CarouselPage(section, it) }
+        }.distinctBy { it.manga.id }
         value = if (titles.any { it.manga.id == initialManga.id }) titles else listOf(CarouselPage(null, initialManga))
     }
     val pages = carousel ?: run {
@@ -244,7 +285,8 @@ fun MangaEditorialDetailScreen(
     val downloads = remember(queue) { queue.associateBy { it.chapter.id } }
     val showChapterDownloadButtons by downloadPreferences.showChapterDownloadButtons.collectAsState()
 
-    val currentPageManga = carouselMangaList.getOrNull(pagerState.currentPage) ?: state.manga
+    val currentPage = pages.getOrNull(pagerState.currentPage)
+    val currentPageManga = currentPage?.manga ?: state.manga
     val mangaFlow = remember(context, currentPageManga.id) {
         context.appGraph.getManga.subscribe(currentPageManga.id)
     }
@@ -254,9 +296,9 @@ fun MangaEditorialDetailScreen(
         observedManga.id -> observedManga
         else -> currentPageManga
     }
-    val activeManga = carouselMangaList.getOrNull(pagerState.settledPage) ?: state.manga
-    val currentSection = pages.getOrNull(pagerState.currentPage)?.section
-    val categoryHeading = currentSection?.takeUnless { it.id < NO_GENRE_SECTION_ID }?.name
+    val currentSection = currentPage?.section
+    val categoryHeading = (if (latestTitleIds.isNotEmpty()) categoryName else null)
+        ?: currentSection?.takeUnless { it.id < NO_GENRE_SECTION_ID }?.name
         ?: currentManga.primaryGenre?.replaceFirstChar { it.titlecase() }
         ?: currentManga.title
 
@@ -279,24 +321,56 @@ fun MangaEditorialDetailScreen(
                     items.sortedWith(latestChapterFirst)
                 }
             }
-            missing.forEach { prefetched[it] = chapters[it].orEmpty() }
+            missing.filterNot { it in prefetched }.forEach { prefetched[it] = chapters[it].orEmpty() }
         }
-        val retained = (nearby + activeManga.id).toSet()
+        val retained = (nearby + currentManga.id).toSet()
         prefetched.keys.toList().filterNot { it in retained }.forEach(prefetched::remove)
     }
 
-    val activeChapters = if (activeManga.id == state.manga.id) {
-        remember(state.processedChapters) { state.processedChapters.map { it.chapter } }
-    } else {
-        prefetched[activeManga.id].orEmpty()
+    LaunchedEffect(currentManga.id) {
+        if (currentManga.id != state.manga.id) {
+            graph.getMangaWithChapters.subscribe(currentManga.id, applyScanlatorFilter = true)
+                .map { (_, chapters) -> chapters.sortedWith(latestChapterFirst) }
+                .flowOn(Dispatchers.IO)
+                .collect { prefetched[currentManga.id] = it }
+        }
     }
 
-    val chaptersReady = activeManga.id == state.manga.id || activeManga.id in prefetched
-    val storedSummary = remember(activeManga.id, chaptersReady) {
-        if (chaptersReady) null else graph.getLibraryManga.cached?.firstOrNull { it.id == activeManga.id }
+    val activeChapters = if (currentManga.id == state.manga.id) {
+        remember(state.processedChapters) { state.processedChapters.map { it.chapter } }
+    } else {
+        prefetched[currentManga.id].orEmpty()
     }
-    val chapterCount = storedSummary?.totalChapters ?: activeChapters.size.toLong()
-    val readCount = storedSummary?.readCount ?: activeChapters.count { it.read }.toLong()
+
+    val chapterItems = remember(state.processedChapters) { state.processedChapters.associateBy { it.id } }
+    val missingBefore = remember(state, currentManga.id, activeChapters) {
+        buildMap {
+            if (currentManga.id == state.manga.id && !state.hideMissingChapters) {
+                state.chapterListItems.zipWithNext { gap, next ->
+                    if (gap is ChapterList.MissingCount && next is ChapterList.Item) put(next.id, gap.count)
+                }
+            } else if (!state.hideMissingChapters) {
+                activeChapters.zipWithNext { higher, lower ->
+                    val gap = calculateChapterGap(higher, lower)
+                    if (gap > 0) put(lower.id, gap)
+                }
+            }
+        }
+    }
+    val savedIds by produceState(emptySet<Long>(), activeChapters, currentManga.id) {
+        value = emptySet()
+        if (currentManga.id != state.manga.id) {
+            graph.downloadCache.changes.collect {
+                value = graph.downloadManager.getDownloadedChapterIds(activeChapters, currentManga)
+            }
+        }
+    }
+
+    val chaptersReady = currentManga.id == state.manga.id || currentManga.id in prefetched
+    // The library totals are available on the same frame as the cover, even during a fast fling.
+    val summary = currentPage?.summary?.takeUnless { chaptersReady }
+    val chapterCount = summary?.totalChapters ?: activeChapters.size.toLong()
+    val readCount = summary?.readCount ?: remember(activeChapters) { activeChapters.count { it.read }.toLong() }
 
     val scrollToChapters: () -> Unit = {
         coroutineScope.launch {
@@ -311,7 +385,7 @@ fun MangaEditorialDetailScreen(
     val hasReadAny = if (currentManga.id == state.manga.id) {
         state.hasReadChapters
     } else {
-        activeChapters.any { it.read }
+        readCount > 0L
     }
 
     val onReadButtonClick: () -> Unit = {
@@ -588,7 +662,8 @@ fun MangaEditorialDetailScreen(
                                                 coroutineScope.launch {
                                                     context.appGraph.downloadManager.downloadChapters(
                                                         currentManga,
-                                                        activeChapters,
+                                                        prefetched[currentManga.id]
+                                                            ?: graph.getChaptersByMangaId.await(currentManga.id),
                                                     )
                                                 }
                                             }
@@ -755,41 +830,61 @@ fun MangaEditorialDetailScreen(
                             items = activeChapters,
                             key = { it.id },
                         ) { chapter ->
-                            val chapterItem = remember(chapter.id, state.processedChapters) {
-                                state.processedChapters.find { it.chapter.id == chapter.id }
+                            val original = chapterItems[chapter.id]
+                            val queued = downloads[chapter.id]?.statusFlow?.collectAsStateWithLifecycle()?.value
+                            val status = queued ?: original?.downloadState ?: if (chapter.id in savedIds) {
+                                ChapterDownload.State.DOWNLOADED
+                            } else {
+                                ChapterDownload.State.NOT_DOWNLOADED
                             }
-                            val isDownloaded = chapterItem?.isDownloaded == true
-                            MangaEditorialChapterRow(
-                                chapter = chapter,
-                                onClick = {
-                                    if (chapter.id > 0) {
-                                        onChapterClicked(chapter)
-                                    } else {
-                                        onSelectManga(currentManga.id)
+                            val chapterItem = ChapterList.Item(chapter, status)
+                            val isDownloaded = status == ChapterDownload.State.DOWNLOADED
+                            missingBefore[chapter.id]?.let { MissingChapterCountListItem(count = it) }
+                            ChapterSwipeActions(
+                                chapter.read,
+                                chapter.bookmark,
+                                status,
+                                chapterSwipeStartAction,
+                                chapterSwipeEndAction,
+                                { action ->
+                                    val download = action == LibraryPreferences.ChapterSwipeAction.Download
+                                    if (!download || !currentManga.isLocal()) {
+                                        onChapterSwipe(chapterItem, action)
                                     }
                                 },
-                                onLongClick = {
-                                    selectedChapterForMenu = chapter
-                                },
-                                showDownloadButton = showChapterDownloadButtons,
-                                download = downloads[chapter.id],
-                                isDownloaded = isDownloaded,
-                                onDownloadClick = {
-                                    if (chapterItem != null && onDownloadChapter != null) {
-                                        onDownloadChapter(listOf(chapterItem), ChapterDownloadAction.START)
-                                    } else {
-                                        coroutineScope.launch {
-                                            context.appGraph.downloadManager.downloadChapters(
-                                                currentManga,
-                                                listOf(chapter),
-                                            )
+                            ) {
+                                MangaEditorialChapterRow(
+                                    chapter = chapter,
+                                    onClick = {
+                                        if (chapter.id > 0) {
+                                            onChapterClicked(chapter)
+                                        } else {
+                                            onSelectManga(currentManga.id)
                                         }
-                                    }
-                                },
-                                onDeleteClick = {
-                                    onMultiDeleteClicked?.invoke(listOf(chapter))
-                                },
-                            )
+                                    },
+                                    onLongClick = {
+                                        selectedChapterForMenu = chapter
+                                    },
+                                    showDownloadButton = showChapterDownloadButtons && !currentManga.isLocal(),
+                                    download = downloads[chapter.id],
+                                    isDownloaded = isDownloaded,
+                                    onDownloadClick = {
+                                        if (original != null && onDownloadChapter != null) {
+                                            onDownloadChapter(listOf(chapterItem), ChapterDownloadAction.START)
+                                        } else {
+                                            coroutineScope.launch {
+                                                context.appGraph.downloadManager.downloadChapters(
+                                                    currentManga,
+                                                    listOf(chapter),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onDeleteClick = {
+                                        onMultiDeleteClicked?.invoke(listOf(chapter))
+                                    },
+                                )
+                            }
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                 thickness = 0.5.dp,
@@ -811,7 +906,7 @@ fun MangaEditorialDetailScreen(
         if (showInfoDialog) {
             MangaInfoDialog(
                 manga = currentManga,
-                chapterCount = activeChapters.size,
+                chapterCount = chapterCount.toInt(),
                 onDismissRequest = { showInfoDialog = false },
             )
         }

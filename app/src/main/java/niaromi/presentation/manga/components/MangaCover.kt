@@ -19,6 +19,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Precision
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -42,39 +45,60 @@ enum class MangaCover(val ratio: Float) {
         onClick: (() -> Unit)? = null,
         onError: (() -> Unit)? = null,
         contentScale: ContentScale = ContentScale.Crop,
+        animateCover: Boolean = true,
+        applyAspectRatio: Boolean = true,
     ) {
         val cover = data as? CoverData
         val context = LocalContext.current
         var failed by remember(cover) { mutableStateOf(false) }
         var recovered by remember(cover) { mutableStateOf<CoverData?>(null) }
 
-        LaunchedEffect(cover, failed) {
-            if (cover == null || !failed) return@LaunchedEffect
-            val graph = context.appGraph
-            if (graph.sourceManager.get(cover.sourceId) is HttpSource) {
-                recovered = coverRecoverySlots.withPermit {
-                    val manga = graph.getManga.await(cover.mangaId) ?: return@withPermit null
-                    val current = manga.asMangaCover()
-                    if (current != cover && !current.url.isNullOrBlank()) {
-                        current
-                    } else if (shouldRecoverCover(cover.mangaId)) {
-                        graph.updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true)
-                            .getOrNull()?.manga?.asMangaCover()
-                    } else {
-                        null
+        if (failed && cover != null) {
+            LaunchedEffect(cover) {
+                val graph = context.appGraph
+                if (graph.sourceManager.get(cover.sourceId) is HttpSource) {
+                    recovered = coverRecoverySlots.withPermit {
+                        val manga = graph.getManga.await(cover.mangaId) ?: return@withPermit null
+                        val current = manga.asMangaCover()
+                        if (current != cover && !current.url.isNullOrBlank()) {
+                            current
+                        } else if (shouldRecoverCover(cover.mangaId)) {
+                            graph.updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true)
+                                .getOrNull()?.manga?.asMangaCover()
+                        } else {
+                            null
+                        }
                     }
                 }
             }
         }
 
+        val image = recovered ?: data
+        val model = if (animateCover || image == null) {
+            image
+        } else {
+            remember(context, image) {
+                ImageRequest.Builder(context)
+                    .data(image)
+                    .interceptorCoroutineContext(kotlinx.coroutines.Dispatchers.IO)
+                    .precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .build()
+            }
+        }
+        val errorPainter = if (failed || data == null) {
+            rememberResourceBitmapPainter(id = R.drawable.cover_error)
+        } else {
+            null
+        }
         AsyncImage(
-            model = recovered ?: data,
-            placeholder = ColorPainter(CoverPlaceholderColor),
-            error = rememberResourceBitmapPainter(id = R.drawable.cover_error),
+            model = model,
+            placeholder = CoverPlaceholderPainter,
+            error = errorPainter,
             contentDescription = contentDescription,
             modifier = modifier
-                .aspectRatio(ratio)
-                .clip(shape)
+                .then(if (applyAspectRatio) Modifier.aspectRatio(ratio) else Modifier)
+                .then(if (shape == androidx.compose.ui.graphics.RectangleShape) Modifier else Modifier.clip(shape))
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(
@@ -85,7 +109,7 @@ enum class MangaCover(val ratio: Float) {
                         Modifier
                     },
                 ),
-            fallback = rememberResourceBitmapPainter(id = R.drawable.cover_error),
+            fallback = errorPainter,
             onError = {
                 failed = true
                 onError?.invoke()
@@ -95,7 +119,7 @@ enum class MangaCover(val ratio: Float) {
     }
 }
 
-private val CoverPlaceholderColor = Color(0x1F888888)
+private val CoverPlaceholderPainter = ColorPainter(Color(0x1F888888))
 
 private val coverRecoverySlots = Semaphore(2)
 private val recentCoverRecoveries = LinkedHashMap<Long, Long>()

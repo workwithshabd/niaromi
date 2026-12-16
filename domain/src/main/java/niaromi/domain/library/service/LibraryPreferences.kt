@@ -34,6 +34,11 @@ class LibraryPreferences(
 
     val discoverySort = preferenceStore.getEnum("discovery_sort", DiscoverySort.Default)
 
+    fun discoverySortFor(categoryId: Long): Preference<DiscoverySort> {
+        if (categoryId <= 0 || !categorizedDisplaySettings.get()) return discoverySort
+        return preferenceStore.getEnum("discovery_sort_category_$categoryId", discoverySort.get())
+    }
+
     val randomSortSeed: Preference<Int> = preferenceStore.getInt("library_random_sort_seed", 0)
 
     val portraitColumns: Preference<Int> = preferenceStore.getInt("pref_library_columns_portrait_key", 0)

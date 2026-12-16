@@ -883,19 +883,22 @@ class MangaViewModel(
                 )
             }.join()
 
-            if (!read || successState?.hasLoggedInTrackers == false || autoTrackState == AutoTrackState.NEVER) {
+            val targetId = chapters.first().mangaId
+            if (!read || autoTrackState == AutoTrackState.NEVER ||
+                (targetId == mangaId && successState?.hasLoggedInTrackers == false)
+            ) {
                 return@launch
             }
 
-            refreshTrackers()
+            refreshTrackers(targetId)
 
-            val tracks = getTracks.await(mangaId)
+            val tracks = getTracks.await(targetId)
             val maxChapterNumber = chapters.maxOf { it.chapterNumber }
             val shouldPromptTrackingUpdate = tracks.any { track -> maxChapterNumber > track.lastChapterRead }
 
             if (!shouldPromptTrackingUpdate) return@launch
             if (autoTrackState == AutoTrackState.ALWAYS) {
-                trackChapter.await(context, mangaId, maxChapterNumber)
+                trackChapter.await(context, targetId, maxChapterNumber)
                 context.toast(context.stringResource(MR.strings.trackers_updated_summary, maxChapterNumber.toInt()))
                 return@launch
             }
@@ -908,17 +911,17 @@ class MangaViewModel(
             )
 
             if (result == SnackbarResult.ActionPerformed) {
-                trackChapter.await(context, mangaId, maxChapterNumber)
+                trackChapter.await(context, targetId, maxChapterNumber)
             }
         }
     }
 
-    private suspend fun refreshTrackers() {
-        refreshTracks.await(mangaId)
+    private suspend fun refreshTrackers(targetId: Long) {
+        refreshTracks.await(targetId)
             .filter { it.first != null }
             .forEach { (track, e) ->
                 logcat(LogPriority.ERROR, e) {
-                    "Failed to refresh track data mangaId=$mangaId for service ${track!!.id}"
+                    "Failed to refresh track data targetId=$targetId for service ${track!!.id}"
                 }
                 withContext(Dispatchers.Main) {
                     context.toast(
@@ -965,7 +968,10 @@ class MangaViewModel(
         // Outlives the screen, which the delete dialog usually closes along with
         appScope.launch {
             try {
-                downloadManager.deleteChapters(chapters, state.manga, state.source)
+                for ((id, group) in chapters.groupBy { it.mangaId }) {
+                    val target = if (id == state.manga.id) state.manga else getMangaAndChapters.awaitManga(id)
+                    downloadManager.deleteChapters(group, target, sourceManager.getOrStub(target.source))
+                }
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
             }

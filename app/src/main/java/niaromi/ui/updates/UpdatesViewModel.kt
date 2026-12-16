@@ -144,7 +144,7 @@ class UpdatesViewModel(
         }
     }
 
-    private val hasActiveFilters = getUpdatesItemPreferenceFlow()
+    private val hasActiveFilters = updatesPreferences.itemPreferencesFlow()
         .map { prefs ->
             listOf(
                 prefs.filterUnread,
@@ -162,29 +162,16 @@ class UpdatesViewModel(
         }
         .distinctUntilChanged()
 
-    private val unreadByTitle = getLibraryManga.subscribe()
-        .map { library -> library.associate { it.id to it.unreadCount } }
+    private val countsByTitle = getLibraryManga.subscribe()
+        .map { library -> library.associate { it.id to (it.totalChapters to it.unreadCount) } }
         .distinctUntilChanged()
 
     private val updateItems = combine(
-        // needed for SQL filters (unread, started, bookmarked, etc)
-        getUpdatesItemPreferenceFlow()
-            .distinctUntilChanged()
-            .flatMapLatest {
-                getUpdates.subscribe(
-                    Clock.System.now().minus(3, DateTimeUnit.MONTH, TimeZone.currentSystemDefault()),
-                    unread = it.filterUnread.toBooleanOrNull(),
-                    started = it.filterStarted.toBooleanOrNull(),
-                    bookmarked = it.filterBookmarked.toBooleanOrNull(),
-                    hideExcludedScanlators = it.filterExcludedScanlators,
-                    includedCategories = it.filterIncludedCategories,
-                    excludedCategories = it.filterExcludedCategories,
-                ).distinctUntilChanged()
-            },
+        updatesPreferences.observeUpdates(getUpdates),
         downloadCache.changes.pausedWhileUnsubscribed(),
         downloadManager.queueState.pausedWhileUnsubscribed(),
         // needed for Kotlin filters (downloaded)
-        getUpdatesItemPreferenceFlow().distinctUntilChanged { old, new ->
+        updatesPreferences.itemPreferencesFlow().distinctUntilChanged { old, new ->
             old.filterDownloaded == new.filterDownloaded
         },
     ) { updates, _, _, itemPreferences ->
@@ -192,8 +179,11 @@ class UpdatesViewModel(
             .toUpdateItems()
             .applyFilters(itemPreferences)
     }
-        .combine(unreadByTitle) { items, counts ->
-            items.map { it.copy(totalUnread = counts[it.update.mangaId]) }
+        .combine(countsByTitle) { items, counts ->
+            items.map { item ->
+                val count = counts[item.update.mangaId]
+                item.copy(totalChapters = count?.first, totalUnread = count?.second)
+            }
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
@@ -226,7 +216,7 @@ class UpdatesViewModel(
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
 
     private fun List<UpdatesItem>.applyFilters(
-        preferences: ItemPreferences,
+        preferences: UpdateItemPreferences,
     ): List<UpdatesItem> {
         val filterDownloaded = preferences.filterDownloaded
 
@@ -466,43 +456,9 @@ class UpdatesViewModel(
         libraryPreferences.newUpdatesCount.set(0)
     }
 
-    private fun getUpdatesItemPreferenceFlow(): Flow<ItemPreferences> {
-        return combine(
-            updatesPreferences.filterDownloaded.changes(),
-            updatesPreferences.filterUnread.changes(),
-            updatesPreferences.filterStarted.changes(),
-            updatesPreferences.filterBookmarked.changes(),
-            updatesPreferences.filterExcludedScanlators.changes(),
-            updatesPreferences.filterIncludedCategories.changes(),
-            updatesPreferences.filterExcludedCategories.changes(),
-        ) {
-            @Suppress("UNCHECKED_CAST")
-            ItemPreferences(
-                filterDownloaded = it[0] as TriState,
-                filterUnread = it[1] as TriState,
-                filterStarted = it[2] as TriState,
-                filterBookmarked = it[3] as TriState,
-                filterExcludedScanlators = it[4] as Boolean,
-                filterIncludedCategories = it[5] as List<Long>,
-                filterExcludedCategories = it[6] as List<Long>,
-            )
-        }
-    }
-
     fun showFilterDialog() {
         dialog.update { Dialog.FilterSheet }
     }
-
-    @Immutable
-    private data class ItemPreferences(
-        val filterDownloaded: TriState,
-        val filterUnread: TriState,
-        val filterStarted: TriState,
-        val filterBookmarked: TriState,
-        val filterExcludedScanlators: Boolean,
-        val filterIncludedCategories: List<Long>,
-        val filterExcludedCategories: List<Long>,
-    )
 
     @Immutable
     data class State(
@@ -540,5 +496,63 @@ data class UpdatesItem(
     val downloadStateProvider: () -> Download.State,
     val downloadProgressProvider: () -> Int,
     val selected: Boolean = false,
+    val totalChapters: Long? = null,
     val totalUnread: Long? = null,
+)
+
+internal fun UpdatesPreferences.itemPreferencesFlow(): Flow<UpdateItemPreferences> {
+    return combine(
+        filterDownloaded.changes(),
+        filterUnread.changes(),
+        filterStarted.changes(),
+        filterBookmarked.changes(),
+        filterExcludedScanlators.changes(),
+        filterIncludedCategories.changes(),
+        filterExcludedCategories.changes(),
+    ) {
+        @Suppress("UNCHECKED_CAST")
+        UpdateItemPreferences(
+            filterDownloaded = it[0] as TriState,
+            filterUnread = it[1] as TriState,
+            filterStarted = it[2] as TriState,
+            filterBookmarked = it[3] as TriState,
+            filterExcludedScanlators = it[4] as Boolean,
+            filterIncludedCategories = it[5] as List<Long>,
+            filterExcludedCategories = it[6] as List<Long>,
+        )
+    }
+}
+
+@Immutable
+internal data class UpdateItemPreferences(
+    val filterDownloaded: TriState,
+    val filterUnread: TriState,
+    val filterStarted: TriState,
+    val filterBookmarked: TriState,
+    val filterExcludedScanlators: Boolean,
+    val filterIncludedCategories: List<Long>,
+    val filterExcludedCategories: List<Long>,
+)
+
+internal fun UpdatesPreferences.observeUpdates(getUpdates: GetUpdates): Flow<List<UpdatesWithRelations>> =
+    itemPreferencesFlow()
+        .distinctUntilChanged()
+        .flatMapLatest {
+            getUpdates.subscribe(
+                Clock.System.now().minus(3, DateTimeUnit.MONTH, TimeZone.currentSystemDefault()),
+                unread = it.filterUnread.toBooleanOrNull(),
+                started = it.filterStarted.toBooleanOrNull(),
+                bookmarked = it.filterBookmarked.toBooleanOrNull(),
+                hideExcludedScanlators = it.filterExcludedScanlators,
+                includedCategories = it.filterIncludedCategories,
+                excludedCategories = it.filterExcludedCategories,
+            ).distinctUntilChanged()
+        }
+
+@Immutable
+data class HomeUpdate(
+    val update: UpdatesWithRelations,
+    val count: Int,
+    val totalChapters: Long?,
+    val totalUnread: Long?,
 )

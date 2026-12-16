@@ -1,8 +1,10 @@
 package niaromi.domain.library.model
 
+import androidx.compose.runtime.Immutable
 import niaromi.domain.manga.model.Manga
 import kotlin.time.Instant
 
+@Immutable
 data class LibraryManga(
     val manga: Manga,
     val categories: List<Long>,

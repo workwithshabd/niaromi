@@ -127,6 +127,7 @@ fun MangaScreen(
     fromSearch: Boolean = false,
     categoryName: String? = null,
     sectionId: Long? = null,
+    latestTitleIds: List<Long> = emptyList(),
     onMigrateChapter: ((Chapter, Long, String, String, String, String?) -> Unit)? = null,
     searchChapterInOtherSources: (
         suspend (Manga, Chapter) -> List<niaromi.ui.manga.MangaViewModel.ChapterMigrationCandidate>
@@ -146,6 +147,10 @@ fun MangaScreen(
             fromSearch = fromSearch,
             categoryName = categoryName,
             sectionId = sectionId,
+            latestTitleIds = latestTitleIds,
+            chapterSwipeStartAction = chapterSwipeStartAction,
+            chapterSwipeEndAction = chapterSwipeEndAction,
+            onChapterSwipe = onChapterSwipe,
             navigateUp = navigateUp,
             onContinueReading = onContinueReading,
             onChapterClicked = onChapterClicked,
@@ -166,7 +171,13 @@ fun MangaScreen(
             searchChapterInOtherSources = searchChapterInOtherSources,
             onSelectManga = { newMangaId ->
                 navigator.replace(
-                    MangaRoute(newMangaId, fromSearch = fromSearch, categoryName = categoryName, sectionId = sectionId),
+                    MangaRoute(
+                        newMangaId,
+                        fromSearch = fromSearch,
+                        categoryName = categoryName,
+                        sectionId = sectionId,
+                        latestTitleIds = latestTitleIds,
+                    ),
                 )
             },
         )

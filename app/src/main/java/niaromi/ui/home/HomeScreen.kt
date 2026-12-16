@@ -169,13 +169,8 @@ fun HomeScreen() {
                 MainNavigationBar(
                     currentRoute = tabNavigator.current as? TopLevelRoute ?: TopLevelRoute.Library,
                     onSelectRoute = { route ->
-                        if (route == TopLevelRoute.Library) {
-                            resultEventBus.sendResult(LibrarySearchEvent(""))
-                        }
                         tabNavigator.replaceAll(route)
-                        if (route == TopLevelRoute.Explore || route == TopLevelRoute.More) {
-                            resultEventBus.sendResult(route.reselectEventKey, Unit)
-                        }
+                        resultEventBus.sendResult(route.reselectEventKey, Unit)
                     },
                     onReselectRoute = { route ->
                         resultEventBus.sendResult(route.reselectEventKey, Unit)
@@ -224,7 +219,7 @@ private fun NavigationSuiteItem(
             if (!selected) {
                 tabNavigator.replaceAll(tab)
             }
-            if (selected || tab == TopLevelRoute.More) {
+            if (selected || tab == TopLevelRoute.More || tab == TopLevelRoute.Library) {
                 resultEventBus.sendResult(
                     resultKey = tab.reselectEventKey,
                     result = Unit,

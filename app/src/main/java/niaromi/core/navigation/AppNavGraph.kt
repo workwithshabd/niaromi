@@ -69,7 +69,14 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<MangaRoute> { route ->
         LocalAssistContentManager.current.Provide(route) {
-            MangaScreen(route.mangaId, route.fromSource, route.fromSearch, route.categoryName, route.sectionId)
+            MangaScreen(
+                route.mangaId,
+                route.fromSource,
+                route.fromSearch,
+                route.categoryName,
+                route.sectionId,
+                route.latestTitleIds,
+            )
         }
     }
     entry<TrackInfoDialogRoute>(metadata = OverlaySheetScene.overlaySheet()) { route ->

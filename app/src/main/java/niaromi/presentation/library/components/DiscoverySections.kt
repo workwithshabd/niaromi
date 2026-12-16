@@ -4,6 +4,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import niaromi.domain.category.model.Category
 import niaromi.domain.library.model.DiscoverySort
 import niaromi.domain.library.model.LibraryManga
@@ -12,6 +13,7 @@ import niaromi.presentation.components.DropdownMenu
 const val LATEST_CHAPTERS_SECTION_ID = -1L
 const val NO_GENRE_SECTION_ID = -2L
 
+@Immutable
 data class DiscoveryCategorySection(
     val id: Long,
     val name: String,
@@ -73,22 +75,27 @@ fun buildDiscoverySections(
 }
 
 fun sortDiscoveryTitles(items: List<LibraryManga>, sort: DiscoverySort, sectionId: Long): List<LibraryManga> {
-    val byTitle = compareBy<LibraryManga> { it.manga.title.lowercase() }.thenBy { it.id }
+    if (items.size <= 1) return items
+    data class SortEntry(val item: LibraryManga, val lowerTitle: String)
+
+    val byTitle = compareBy<SortEntry> { it.lowerTitle }.thenBy { it.item.id }
     val comparator = when (sort) {
         DiscoverySort.Title -> byTitle
-        DiscoverySort.LastRead -> compareByDescending<LibraryManga> { it.lastRead }.then(byTitle)
-        DiscoverySort.Unread -> compareByDescending<LibraryManga> { it.unreadCount }.then(byTitle)
+        DiscoverySort.LastRead -> compareByDescending<SortEntry> { it.item.lastRead }.then(byTitle)
+        DiscoverySort.Unread -> compareByDescending<SortEntry> { it.item.unreadCount }.then(byTitle)
         DiscoverySort.Default -> {
             if (sectionId == LATEST_CHAPTERS_SECTION_ID) {
-                compareByDescending<LibraryManga> { it.chapterFetchedAt }
-                    .thenByDescending { it.manga.lastUpdate }
-                    .thenByDescending { it.latestUpload }
+                compareByDescending<SortEntry> { it.item.chapterFetchedAt }
+                    .thenByDescending { it.item.manga.lastUpdate }
+                    .thenByDescending { it.item.latestUpload }
             } else {
-                compareByDescending<LibraryManga> { it.lastRead }
-            }.thenByDescending { it.manga.favoriteAt }.then(byTitle)
+                compareByDescending<SortEntry> { it.item.lastRead }
+            }.thenByDescending { it.item.manga.favoriteAt }.then(byTitle)
         }
     }
-    return items.sortedWith(comparator)
+    return items.map { SortEntry(it, it.manga.title.lowercase()) }
+        .sortedWith(comparator)
+        .map { it.item }
 }
 
 @Composable

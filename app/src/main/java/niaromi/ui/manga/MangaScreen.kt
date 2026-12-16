@@ -75,6 +75,7 @@ fun MangaScreen(
     fromSearch: Boolean = false,
     categoryName: String? = null,
     sectionId: Long? = null,
+    latestTitleIds: List<Long> = emptyList(),
 ) {
     val navigator = LocalNavigator.current
     val resultEventBus = LocalResultEventBus.current
@@ -118,6 +119,7 @@ fun MangaScreen(
         fromSearch = fromSearch,
         categoryName = categoryName,
         sectionId = sectionId,
+        latestTitleIds = latestTitleIds,
         chapterSwipeStartAction = viewModel.chapterSwipeStartAction,
         chapterSwipeEndAction = viewModel.chapterSwipeEndAction,
         navigateUp = navigator::pop,

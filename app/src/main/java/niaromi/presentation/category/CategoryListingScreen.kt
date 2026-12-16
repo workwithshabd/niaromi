@@ -57,7 +57,7 @@ import niaromi.app.di.appGraph
 import niaromi.core.navigation.LocalNavigator
 import niaromi.core.navigation.MangaRoute
 import niaromi.domain.library.model.LibraryDisplayMode
-import niaromi.domain.manga.model.Manga
+import niaromi.domain.library.model.LibraryManga
 import niaromi.domain.manga.model.asMangaCover
 import niaromi.icons.materialsymbols.MaterialSymbols
 import niaromi.icons.materialsymbols.automirroredrounded.ArrowBack
@@ -67,6 +67,7 @@ import niaromi.presentation.core.components.SliderItem
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.screens.LoadingScreen
 import niaromi.presentation.core.util.collectAsState
+import niaromi.presentation.library.components.ChapterCounts
 import niaromi.presentation.library.components.DiscoverySortMenu
 import niaromi.presentation.library.components.EditorialSearchBar
 import niaromi.presentation.library.components.LATEST_CHAPTERS_SECTION_ID
@@ -102,7 +103,7 @@ fun CategoryListingScreen(
     val libraryFlow = remember(library) { library.subscribe() }
     val libraryMangaList by libraryFlow.collectAsStateWithLifecycle(initialValue = library.cached)
     val preferences = context.appGraph.libraryPreferences
-    val sortPreference = preferences.discoverySort
+    val sortPreference = remember(categoryId) { preferences.discoverySortFor(categoryId) }
     val sort by sortPreference.changes().collectAsStateWithLifecycle(sortPreference.get())
     var query by rememberSaveable { mutableStateOf("") }
     val titles = remember(libraryMangaList, sort, categoryId, categoryName) {
@@ -119,7 +120,9 @@ fun CategoryListingScreen(
     }
     val filteredManga = remember(titles, query) {
         val search = query.trim()
-        titles.map { it.manga }.filter { it.title.contains(search, true) || it.author?.contains(search, true) == true }
+        titles.filter {
+            it.manga.title.contains(search, true) || it.manga.author?.contains(search, true) == true
+        }
     }
 
     var showMenu by remember { mutableStateOf(false) }
@@ -233,7 +236,7 @@ fun CategoryListingScreen(
                         key = { it.id },
                     ) { item ->
                         CategoryMangaGridItem(
-                            item = item,
+                            libraryItem = item,
                             displayMode = displayMode,
                             onClick = {
                                 navigator.push(MangaRoute(item.id, categoryName = categoryName, sectionId = categoryId))
@@ -284,11 +287,12 @@ fun CategoryListingTopBar(
 
 @Composable
 fun CategoryMangaGridItem(
-    item: Manga,
+    libraryItem: LibraryManga,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     displayMode: LibraryDisplayMode = LibraryDisplayMode.CompactGrid,
 ) {
+    val item = libraryItem.manga
     Column(
         modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
     ) {
@@ -299,6 +303,7 @@ fun CategoryMangaGridItem(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(6.dp),
             )
+            ChapterCounts(libraryItem.totalChapters, libraryItem.unreadCount)
             ResumeReadingButton(item, Modifier.align(Alignment.BottomEnd))
         }
         if (displayMode == LibraryDisplayMode.CoverOnlyGrid) return@Column

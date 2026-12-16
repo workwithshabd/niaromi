@@ -25,10 +25,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,11 +77,18 @@ import niaromi.domain.source.service.SourceManager
 import niaromi.domain.source.service.SourcePreferences
 import niaromi.domain.track.interactor.GetTracksPerManga
 import niaromi.domain.track.model.Track
+import niaromi.domain.updates.interactor.GetUpdates
+import niaromi.domain.updates.service.UpdatesPreferences
 import niaromi.extension.ExtensionManager
 import niaromi.feature.library.matches
+import niaromi.presentation.library.components.DiscoveryCategorySection
 import niaromi.presentation.library.components.LibraryToolbarTitle
+import niaromi.presentation.library.components.buildDiscoverySections
+import niaromi.presentation.library.components.sortDiscoveryTitles
 import niaromi.presentation.manga.DownloadAction
 import niaromi.source.local.isLocal
+import niaromi.ui.updates.HomeUpdate
+import niaromi.ui.updates.observeUpdates
 import niaromi.util.chapter.getNextUnread
 import niaromi.util.removeCovers
 import kotlin.random.Random
@@ -90,6 +99,8 @@ import kotlin.time.Duration.Companion.seconds
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class LibraryViewModel(
     @AppCoroutineScope private val appScope: CoroutineScope,
+    getUpdates: GetUpdates,
+    updatesPreferences: UpdatesPreferences,
     private val getLibraryManga: GetLibraryManga,
     private val getCategories: GetCategories,
     private val getTracksPerManga: GetTracksPerManga,
@@ -113,6 +124,48 @@ class LibraryViewModel(
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
+    private val libraryTitles = getLibraryManga.subscribe()
+        .flowOn(Dispatchers.Default)
+        .shareIn(viewModelScope + subscriberGate, SharingStarted.WhileSubscribed(), replay = 1)
+
+    val homeUpdates = combine(
+        updatesPreferences.observeUpdates(getUpdates),
+        libraryTitles,
+        updatesPreferences.filterDownloaded.changes().distinctUntilChanged().flatMapLatest { filter ->
+            if (filter == TriState.DISABLED) {
+                flowOf(filter)
+            } else {
+                combine(downloadCache.changes, downloadManager.queueState) { _, _ -> filter }
+            }
+        },
+    ) { updates, library, filter ->
+        val queued = if (filter ==
+            TriState.DISABLED
+        ) {
+            emptySet()
+        } else {
+            downloadManager.getQueuedDownloadsByChapterId().keys
+        }
+        val grouped = updates.asSequence().filter { update ->
+            applyFilter(filter) {
+                update.chapterId !in queued && downloadManager.isChapterDownloaded(
+                    update.chapterName,
+                    update.scanlator,
+                    update.chapterUrl,
+                    update.mangaTitle,
+                    update.sourceId,
+                )
+            }
+        }.groupBy { it.mangaId }
+        val titles = library.associateBy { it.id }
+        grouped.map { (id, chapters) ->
+            val manga = titles[id]
+            HomeUpdate(chapters.first(), chapters.size, manga?.totalChapters, manga?.unreadCount)
+        }
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds.inWholeMilliseconds), emptyList())
 
     val extensionSearchState = MutableStateFlow(ExtensionSearchState())
     private var extensionSearchJob: kotlinx.coroutines.Job? = null
@@ -220,6 +273,21 @@ class LibraryViewModel(
         )
     }
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
+
+    val homeDiscovery: StateFlow<HomeDiscoveryState> = combine(
+        library.filterNotNull(),
+        libraryPreferences.discoverySort.changes(),
+    ) { lib, sort ->
+        val favoriteManga = lib.data.favorites.map { it.libraryManga }
+        val displayedCategories = lib.groupedFavorites.keys.toList()
+        val sections = buildDiscoverySections(displayedCategories, favoriteManga, sort) { category ->
+            lib.groupedFavorites[category].orEmpty().mapNotNull { lib.data.favoritesById[it]?.libraryManga }
+        }
+        val allTitles = sortDiscoveryTitles(favoriteManga, sort, sectionId = 0L)
+        HomeDiscoveryState(isLoading = false, sections = sections, allTitles = allTitles)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), HomeDiscoveryState())
 
     private data class DisplayPreferences(
         val showCategoryTabs: Boolean,
@@ -430,18 +498,37 @@ class LibraryViewModel(
     }
 
     private fun getFavoritesFlow(): Flow<List<LibraryItem>> {
+        val preferencesFlow = getLibraryItemPreferencesFlow()
+        val downloadCountsNeeded = preferencesFlow
+            .map {
+                it.downloadBadge ||
+                    it.globalFilterDownloaded ||
+                    it.filterDownloaded != TriState.DISABLED
+            }
+            .distinctUntilChanged()
+            .flatMapLatest { needed ->
+                if (needed) {
+                    downloadCache.changes.pausedWhileUnsubscribed().map { true }
+                } else {
+                    flowOf(false)
+                }
+            }
         return combine(
-            getLibraryManga.subscribe(),
-            getLibraryItemPreferencesFlow(),
-            downloadCache.changes.pausedWhileUnsubscribed(),
-        ) { libraryManga, preferences, _ ->
+            libraryTitles,
+            preferencesFlow,
+            downloadCountsNeeded,
+        ) { libraryManga, preferences, needDownloadCounts ->
             val sources = libraryManga
                 .mapTo(mutableSetOf()) { it.manga.source }
-                .associateWith { sourceManager.getOrStub(it) }
-            val downloadCounts = downloadManager.getDownloadCounts(libraryManga.map { it.manga })
+                .associateWith { sourceManager.getOrStubNow(it) }
+            val downloadCounts = if (needDownloadCounts) {
+                downloadManager.getDownloadCounts(libraryManga.map { it.manga })
+            } else {
+                null
+            }
             libraryManga.map { manga ->
                 val source = sources.getValue(manga.manga.source)
-                val downloadCount = downloadCounts.getValue(manga.id)
+                val downloadCount = downloadCounts?.getValue(manga.id) ?: 0
                 LibraryItem(
                     libraryManga = manga,
                     downloadCount = downloadCount,
@@ -964,6 +1051,13 @@ class LibraryViewModel(
         }
     }
 }
+
+@Immutable
+data class HomeDiscoveryState(
+    val isLoading: Boolean = true,
+    val sections: List<DiscoveryCategorySection> = emptyList(),
+    val allTitles: List<LibraryManga> = emptyList(),
+)
 
 @Immutable
 data class ExtensionSearchResult(

@@ -12,8 +12,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,6 +53,7 @@ import niaromi.presentation.core.screens.LoadingScreen
 import niaromi.presentation.core.util.isTabletUi
 import niaromi.presentation.library.DeleteLibraryMangaDialog
 import niaromi.presentation.library.LibrarySettingsDialog
+import niaromi.presentation.library.components.LATEST_CHAPTERS_SECTION_ID
 import niaromi.presentation.library.components.LibraryToolbar
 import niaromi.presentation.library.components.MangaEditorialDiscovery
 import niaromi.presentation.manga.components.LibraryBottomActionMenu
@@ -61,7 +64,6 @@ import niaromi.ui.home.TabEvent
 import niaromi.ui.home.TopLevelRoute
 import niaromi.ui.main.MainActivity
 import niaromi.ui.reader.ReaderActivity
-import niaromi.ui.updates.UpdatesViewModel
 import niaromi.util.system.workManager
 import tachiyomi.i18n.MR
 
@@ -73,15 +75,16 @@ fun LibraryTab() {
     val resultBus = LocalResultEventBus.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var homeReset by remember { mutableIntStateOf(0) }
+    // Keep the reset key across tab switches so a previous visit’s saved list position cannot be reused.
+    var homeReset by rememberSaveable { mutableIntStateOf(0) }
 
     val viewModel = metroViewModel<LibraryViewModel>()
     val settingsViewModel = metroViewModel<LibrarySettingsViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val homeDiscovery by viewModel.homeDiscovery.collectAsStateWithLifecycle()
     val extensionSearchState by viewModel.extensionSearchState.collectAsStateWithLifecycle()
 
-    val updatesViewModel = metroViewModel<UpdatesViewModel>()
-    val updates by updatesViewModel.state.collectAsStateWithLifecycle()
+    val updates by viewModel.homeUpdates.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val statusBarColor = MaterialTheme.colorScheme.primaryContainer
     val view = LocalView.current
@@ -107,8 +110,7 @@ fun LibraryTab() {
         started
     }
 
-    val sortPreference = context.appGraph.libraryPreferences.discoverySort
-    val discoverySort by sortPreference.changes().collectAsStateWithLifecycle(sortPreference.get())
+    var activeSection by remember { mutableLongStateOf(0L) }
 
     Scaffold(
         topBar = { scrollBehavior ->
@@ -171,18 +173,17 @@ fun LibraryTab() {
         containerColor = MaterialTheme.colorScheme.primaryContainer,
     ) { contentPadding ->
         when {
-            state.isLoading -> {
+            state.isLoading || homeDiscovery.isLoading -> {
                 LoadingScreen(Modifier.padding(contentPadding))
             }
             else -> {
                 MangaEditorialDiscovery(
-                    categories = state.displayedCategories,
+                    homeDiscovery = homeDiscovery,
                     favorites = state.libraryData.favorites,
-                    latestUpdates = updates.items,
+                    latestUpdates = updates,
                     searchQuery = state.searchQuery,
                     extensionSearchState = extensionSearchState,
                     contentPadding = contentPadding,
-                    getItemsForCategory = { state.getItemsForCategory(it) },
                     onClickManga = { mangaId, sectionId, sectionName ->
                         navigator.push(
                             MangaRoute(
@@ -190,6 +191,11 @@ fun LibraryTab() {
                                 fromSearch = !state.searchQuery.isNullOrBlank(),
                                 categoryName = sectionName,
                                 sectionId = sectionId,
+                                latestTitleIds = if (sectionId == LATEST_CHAPTERS_SECTION_ID) {
+                                    updates.map { it.update.mangaId }
+                                } else {
+                                    emptyList()
+                                },
                             ),
                         )
                     },
@@ -197,10 +203,10 @@ fun LibraryTab() {
                     onAddTitle = { query -> navigator.push(GlobalSearchRoute(query)) },
                     onViewAllSources = { query -> navigator.push(GlobalSearchRoute(query, searchAllSources = true)) },
                     onFilterClick = viewModel::showSettingsDialog,
-                    sort = discoverySort,
                     onRefresh = { onClickRefresh(null) },
                     onLatestChapters = { navigator.push(LatestChaptersRoute) },
                     homeReset = homeReset,
+                    onSectionChanged = { activeSection = it },
                     onGettingStarted = { uriHandler.openUri(GETTING_STARTED_URL) },
                 )
             }
@@ -213,6 +219,7 @@ fun LibraryTab() {
             LibrarySettingsDialog(
                 onDismissRequest = onDismissRequest,
                 viewModel = settingsViewModel,
+                categoryId = if (state.searchQuery.isNullOrBlank()) activeSection else 0L,
             )
         }
         is LibraryViewModel.Dialog.ChangeCategory -> {
@@ -249,8 +256,9 @@ fun LibraryTab() {
         }
     }
 
-    LaunchedEffect(state.isLoading, state.selectionMode) {
-        if (!state.isLoading) {
+    val contentReady = !state.isLoading && !homeDiscovery.isLoading
+    LaunchedEffect(contentReady, state.selectionMode) {
+        if (contentReady) {
             resultBus.sendResult(
                 result = ShowBottomNavEvent(!state.selectionMode),
             )
@@ -258,7 +266,7 @@ fun LibraryTab() {
         }
     }
     // Lets startup be measured up to the library, not just its loading screen
-    ReportDrawnWhen { !state.isLoading }
+    ReportDrawnWhen { contentReady }
 
     ResultEffect<LibrarySearchEvent> {
         viewModel.search(it.query.ifBlank { null })

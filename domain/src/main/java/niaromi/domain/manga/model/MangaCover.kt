@@ -1,10 +1,12 @@
 package niaromi.domain.manga.model
 
+import androidx.compose.runtime.Immutable
 import kotlin.time.Instant
 
 /**
  * Contains the required data for MangaCoverFetcher
  */
+@Immutable
 data class MangaCover(
     val mangaId: Long,
     val sourceId: Long,

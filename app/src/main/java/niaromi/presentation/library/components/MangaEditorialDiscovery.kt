@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,11 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import niaromi.domain.category.model.Category
-import niaromi.domain.library.model.DiscoverySort
 import niaromi.domain.library.model.LibraryManga
 import niaromi.domain.manga.model.asMangaCover
 import niaromi.icons.materialsymbols.MaterialSymbols
@@ -65,8 +66,9 @@ import niaromi.presentation.core.components.material.rememberSpringRefreshState
 import niaromi.presentation.manga.components.MangaCover
 import niaromi.ui.library.ExtensionSearchResult
 import niaromi.ui.library.ExtensionSearchState
+import niaromi.ui.library.HomeDiscoveryState
 import niaromi.ui.library.LibraryItem
-import niaromi.ui.updates.UpdatesItem
+import niaromi.ui.updates.HomeUpdate
 
 private val EditorialBg: Color
     @Composable get() = MaterialTheme.colorScheme.background
@@ -85,31 +87,24 @@ private val EditorialCardBorder: Color
 
 @Composable
 fun MangaEditorialDiscovery(
-    categories: List<Category>,
+    homeDiscovery: HomeDiscoveryState,
     favorites: List<LibraryItem>,
-    latestUpdates: List<UpdatesItem>,
+    latestUpdates: List<HomeUpdate>,
     searchQuery: String?,
     contentPadding: PaddingValues,
-    getItemsForCategory: (Category) -> List<LibraryItem>,
     onClickManga: (Long, Long?, String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterClick: () -> Unit,
-    sort: DiscoverySort,
     onRefresh: suspend () -> Boolean,
     onLatestChapters: () -> Unit,
     homeReset: Int,
+    onSectionChanged: (Long) -> Unit,
     onGettingStarted: () -> Unit,
     modifier: Modifier = Modifier,
     extensionSearchState: ExtensionSearchState = ExtensionSearchState(),
     onAddTitle: (String) -> Unit = {},
     onViewAllSources: (String) -> Unit = {},
 ) {
-    val sections = remember(categories, favorites, sort) {
-        buildDiscoverySections(categories, favorites.map { it.libraryManga }, sort) { category ->
-            getItemsForCategory(category).map { it.libraryManga }
-        }
-    }
-
     val matchingFavorites = remember(favorites, searchQuery) {
         val q = searchQuery?.trim()
         if (q.isNullOrBlank()) {
@@ -142,14 +137,12 @@ fun MangaEditorialDiscovery(
         ) {
             Box(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
                 if (searchQuery.isNullOrBlank()) {
-                    val allTitles = remember(favorites, sort) {
-                        sortDiscoveryTitles(favorites.map { it.libraryManga }, sort, sectionId = 0L)
-                    }
                     key(homeReset) {
                         DiscoveryHomePager(
-                            sections = sections,
+                            sections = homeDiscovery.sections,
+                            onSectionChanged = onSectionChanged,
                             refreshState = refreshState,
-                            allTitles = allTitles,
+                            allTitles = homeDiscovery.allTitles,
                             latestUpdates = latestUpdates,
                             onClickManga = onClickManga,
                             onLatestChapters = onLatestChapters,
@@ -359,11 +352,22 @@ fun EditorialSearchBar(
     }
 }
 
+private val CardCoverShape = RoundedCornerShape(8.dp)
+
 @Composable
 fun EditorialMangaCard(
     item: LibraryManga,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    resumeHandler: ResumeReadingHandler = rememberResumeReadingHandler(),
+    titleStyle: TextStyle = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = FontWeight.Medium,
+        color = EditorialText,
+    ),
+    minTitleHeight: Dp = 32.dp,
+    badgeUnreadBg: Color = MaterialTheme.colorScheme.tertiary,
+    badgeUnreadFg: Color = MaterialTheme.colorScheme.onTertiary,
+    badgeFontSize: androidx.compose.ui.unit.TextUnit = MaterialTheme.typography.bodySmall.fontSize,
 ) {
     Column(
         horizontalAlignment = Alignment.Start,
@@ -372,34 +376,33 @@ fun EditorialMangaCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.7f)
-                .shadow(
-                    elevation = 4.dp,
-                    shape = RoundedCornerShape(8.dp),
-                    ambientColor = Color(0x20000000),
-                    spotColor = Color(0x30000000),
-                )
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                .aspectRatio(0.7f),
         ) {
             MangaCover.Book(
                 data = item.manga.asMangaCover(),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.matchParentSize(),
+                shape = CardCoverShape,
+                animateCover = false,
+                applyAspectRatio = false,
             )
-            UnreadBadge(item.unreadCount, Modifier.align(Alignment.TopEnd).padding(4.dp))
-            ResumeReadingButton(item.manga, Modifier.align(Alignment.BottomEnd))
+            ChapterCounts(
+                total = item.totalChapters,
+                unread = item.unreadCount,
+                unreadBg = badgeUnreadBg,
+                unreadFg = badgeUnreadFg,
+                fontSize = badgeFontSize,
+            )
+            ResumeReadingButton(item.manga, Modifier.align(Alignment.BottomEnd), handler = resumeHandler)
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
+        BasicText(
             text = item.manga.title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = EditorialText,
-            minLines = 2,
+            style = titleStyle,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .defaultMinSize(minHeight = minTitleHeight),
         )
     }
 }
@@ -447,6 +450,10 @@ fun EditorialSearchResultItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${item.libraryManga.totalChapters} chapters · ${item.libraryManga.unreadCount} unread",
+                style = MaterialTheme.typography.labelMedium,
+            )
             val genreText = item.libraryManga.manga.genre?.take(3)?.joinToString(" • ")
             if (!genreText.isNullOrBlank()) {
                 Text(

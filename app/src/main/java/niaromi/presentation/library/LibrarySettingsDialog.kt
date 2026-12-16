@@ -52,6 +52,7 @@ import tachiyomi.i18n.MR
 @Composable
 fun LibrarySettingsDialog(
     onDismissRequest: () -> Unit,
+    categoryId: Long,
     viewModel: LibrarySettingsViewModel,
 ) {
     val tabs = listOf(
@@ -89,7 +90,7 @@ fun LibrarySettingsDialog(
                     ) {
                         when (page) {
                             0 -> FilterPage(viewModel)
-                            1 -> SortPage(viewModel)
+                            1 -> SortPage(categoryId, viewModel)
                         }
                     }
                 }
@@ -183,9 +184,10 @@ private fun ColumnScope.FilterPage(
 
 @Composable
 private fun ColumnScope.SortPage(
+    categoryId: Long,
     viewModel: LibrarySettingsViewModel,
 ) {
-    val preference = viewModel.libraryPreferences.discoverySort
+    val preference = remember(categoryId) { viewModel.libraryPreferences.discoverySortFor(categoryId) }
     val selected by preference.collectAsState()
     DiscoverySort.entries.forEach { sort ->
         RadioMenuItem(text = { Text(sort.label) }, isChecked = sort == selected, onClick = { preference.set(sort) })

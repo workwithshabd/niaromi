@@ -1,8 +1,10 @@
 package niaromi.domain.updates.model
 
+import androidx.compose.runtime.Immutable
 import niaromi.domain.manga.model.MangaCover
 import kotlin.time.Instant
 
+@Immutable
 data class UpdatesWithRelations(
     val mangaId: Long,
     val mangaTitle: String,

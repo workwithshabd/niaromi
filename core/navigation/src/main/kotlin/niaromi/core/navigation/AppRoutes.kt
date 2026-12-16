@@ -32,6 +32,7 @@ data class MangaRoute(
     val fromSearch: Boolean = false,
     val categoryName: String? = null,
     val sectionId: Long? = null,
+    val latestTitleIds: List<Long> = emptyList(),
 ) : NavKey
 
 @Serializable

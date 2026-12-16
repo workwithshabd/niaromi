@@ -41,6 +41,7 @@ fun LatestChaptersCollection() {
                     item.update.mangaId,
                     categoryName = "Latest Chapters",
                     sectionId = LATEST_CHAPTERS_SECTION_ID,
+                    latestTitleIds = state.items.map { it.update.mangaId }.distinct(),
                 ),
             )
         },
