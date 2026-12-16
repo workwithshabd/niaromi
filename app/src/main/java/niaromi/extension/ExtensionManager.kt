@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import niaromi.core.common.util.system.logcat
 import niaromi.core.metro.AppCoroutineScope
@@ -64,6 +65,7 @@ class ExtensionManager(
 ) {
 
     private val initialized = CompletableDeferred<Unit>()
+    private val loadTrigger = CompletableDeferred<Unit>()
 
     // A full load replaces both maps, so install events wait for it and apply on top instead of being overwritten
     private val loadMutex = Mutex()
@@ -95,6 +97,8 @@ class ExtensionManager(
 
     init {
         scope.launch(Dispatchers.IO) {
+            // Defer DexClassLoader scanning slightly so initial Home draw does not compete with ClassLinker GCs
+            withTimeoutOrNull(800L) { loadTrigger.await() }
             loadExtensions()
             ExtensionInstallReceiver(InstallationListener(), scope).register(context)
 
@@ -117,12 +121,18 @@ class ExtensionManager(
 
     private var subLanguagesEnabledOnFirstRun = preferences.enabledLanguages.isSet()
 
+    fun ensureLoadStarted() {
+        loadTrigger.complete(Unit)
+    }
+
     suspend fun getLoadedExtensions(): List<Extension.Loaded> {
+        ensureLoadStarted()
         initialized.await()
         return loadedExtensionMapFlow.value.values.toList()
     }
 
     suspend fun getNotLoadedExtensions(): List<Extension.NotLoaded> {
+        ensureLoadStarted()
         initialized.await()
         return notLoadedExtensionMapFlow.value.values.toList()
     }

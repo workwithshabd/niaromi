@@ -75,7 +75,10 @@ class AndroidSourceManager(
     /**
      * Awaits the extensions to have loaded before returning the sources.
      */
-    private suspend fun sourcesMap(): Map<Long, Source> = sourcesMapFlow.filterNotNull().first()
+    private suspend fun sourcesMap(): Map<Long, Source> {
+        extensionManager.ensureLoadStarted()
+        return sourcesMapFlow.filterNotNull().first()
+    }
 
     override suspend fun get(sourceKey: Long): Source? {
         return sourcesMap()[sourceKey]
@@ -85,6 +88,13 @@ class AndroidSourceManager(
         return sourcesMap()[sourceKey] ?: stubSourcesMap.getOrPut(sourceKey) {
             createStubSource(sourceKey)
         }
+    }
+
+    override fun getOrStubNow(sourceKey: Long): Source {
+        if (sourceKey == LocalSource.ID) return localSource
+        return sourcesMapFlow.value?.get(sourceKey)
+            ?: stubSourcesMap[sourceKey]
+            ?: StubSource(sourceKey, "", "")
     }
 
     override suspend fun getAll(): List<Source> {

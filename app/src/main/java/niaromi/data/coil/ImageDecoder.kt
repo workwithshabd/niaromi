@@ -169,6 +169,12 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
         }
 
         private fun isApplicable(source: BufferedSource): Boolean {
+            // Fast-reject standard formats before opening the native decoder
+            val peek = source.peek()
+            if (peek.request(12L)) {
+                val h = peek.buffer
+                if (isStandardImageHeader(h)) return false
+            }
             val type = source.peek().inputStream().use {
                 ImageUtil.findImageType(it)
             }
@@ -181,6 +187,30 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
 
                 else -> false
             }
+        }
+
+        private fun isStandardImageHeader(h: okio.Buffer): Boolean {
+            val b0 = h[0].toInt() and 0xFF
+            val b1 = h[1].toInt() and 0xFF
+            val b2 = h[2].toInt() and 0xFF
+            val b3 = h[3].toInt() and 0xFF
+            // JPEG: FF D8 FF
+            if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) return true
+            // PNG: 89 50 4E 47
+            if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47) return true
+            // GIF: GIF8
+            if (b0 == 0x47 && b1 == 0x49 && b2 == 0x46 && b3 == 0x38) return true
+            // WebP: RIFF....WEBP
+            if (
+                b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46 &&
+                (h[8].toInt() and 0xFF) == 0x57 &&
+                (h[9].toInt() and 0xFF) == 0x45 &&
+                (h[10].toInt() and 0xFF) == 0x42 &&
+                (h[11].toInt() and 0xFF) == 0x50
+            ) {
+                return true
+            }
+            return false
         }
 
         override fun equals(other: Any?) = other is Factory

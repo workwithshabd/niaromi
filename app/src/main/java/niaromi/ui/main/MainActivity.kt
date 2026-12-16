@@ -126,7 +126,6 @@ import niaromi.domain.release.interactor.GetApplicationRelease
 import niaromi.domain.source.interactor.GetIncognitoState
 import niaromi.domain.ui.UiPreferences
 import niaromi.domain.ui.model.ThemeMode
-import niaromi.extension.ExtensionManager
 import niaromi.icons.materialsymbols.MaterialSymbols
 import niaromi.icons.materialsymbols.automirroredrounded.OpenInNew
 import niaromi.icons.materialsymbols.roundedfilled.VolunteerActivism
@@ -182,8 +181,6 @@ class MainActivity : BaseActivity() {
     private val isAppMigrating = MutableStateFlow(Migrator.isRunning)
 
     @Inject private lateinit var getIncognitoState: GetIncognitoState
-
-    @Inject private lateinit var extensionManager: ExtensionManager
 
     // To be checked by splash screen. If true then splash screen will be removed.
     var ready = false
@@ -401,16 +398,16 @@ class MainActivity : BaseActivity() {
         if (isLaunch && libraryPreferences.autoClearChapterCache.get()) {
             lifecycleScope.launch { chapterCache.clear() }
         }
-
-        if (isLaunch && preferences.shownOnboardingFlow.get()) {
-            lifecycleScope.launch { graph.googleDriveSyncHelper.autoRestoreLatestBackup() }
-        }
     }
 
     override fun onResume() {
         super.onResume()
         if (preferences.shownOnboardingFlow.get()) {
-            lifecycleScope.launch { graph.googleDriveSyncHelper.autoRestoreLatestBackup() }
+            lifecycleScope.launch {
+                // Keep Google Drive network/backup checks out of initial Home startup and first scroll
+                delay(4.seconds)
+                graph.googleDriveSyncHelper.autoRestoreLatestBackup()
+            }
         }
     }
 
@@ -463,9 +460,10 @@ class MainActivity : BaseActivity() {
             // Elapsed realtime keeps counting while the device sleeps, unlike the monotonic clock.
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    lastCheck?.let {
-                        delay(it + APP_UPDATE_CHECK_INTERVAL.inWholeMilliseconds - SystemClock.elapsedRealtime())
-                    }
+                    val waitMs = lastCheck?.let {
+                        it + APP_UPDATE_CHECK_INTERVAL.inWholeMilliseconds - SystemClock.elapsedRealtime()
+                    } ?: 5.seconds.inWholeMilliseconds
+                    delay(waitMs.coerceAtLeast(0L))
                     lastCheck = SystemClock.elapsedRealtime()
                     try {
                         val result = context.appGraph.updateChecker.checkForUpdate()
@@ -488,15 +486,6 @@ class MainActivity : BaseActivity() {
                         logcat(LogPriority.ERROR, e)
                     }
                 }
-            }
-        }
-
-        // Extensions updates
-        LaunchedEffect(Unit) {
-            try {
-                extensionManager.checkForUpdates()
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e)
             }
         }
     }

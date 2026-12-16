@@ -50,7 +50,7 @@ fun createAppImageLoader(
         val isLowRam = DeviceUtil.isLowRamDevice(context)
         memoryCache(
             MemoryCache.Builder()
-                .maxSizePercent(context, if (isLowRam) 0.10 else 0.20)
+                .maxSizePercent(context, if (isLowRam) 0.15 else 0.22)
                 .build(),
         )
 

@@ -49,12 +49,16 @@ class CoverCache(
     private var customCoversIndexed = false
 
     init {
-        scope.launch {
-            val names = customCoverCacheDir.list().orEmpty()
-            synchronized(customCoverNames) {
-                names.filterNotTo(customCoverNames) { it in deletedWhileIndexing }
-                deletedWhileIndexing.clear()
-                customCoversIndexed = true
+        if (!customCoverCacheDir.exists()) {
+            customCoversIndexed = true
+        } else {
+            scope.launch {
+                val names = customCoverCacheDir.list().orEmpty()
+                synchronized(customCoverNames) {
+                    names.filterNotTo(customCoverNames) { it in deletedWhileIndexing }
+                    deletedWhileIndexing.clear()
+                    customCoversIndexed = true
+                }
             }
         }
     }

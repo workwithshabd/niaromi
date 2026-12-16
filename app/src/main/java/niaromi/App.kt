@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
@@ -203,20 +204,47 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         SecureActivityDelegate.onApplicationStart(this)
     }
 
+    private var checkedExtensions = false
+
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped(this)
+        // Store refresh downloads and parses entire catalogs. Keep it out of the first foreground session.
+        if (!checkedExtensions) {
+            checkedExtensions = true
+            scope.launch(Dispatchers.IO) {
+                try {
+                    extensionManager.value.checkForUpdates()
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e)
+                }
+            }
+        }
     }
+
+    @Volatile
+    private var cachedSpoofedPackageName: String? = null
 
     override fun getPackageName(): String {
         try {
             // Override the value passed as X-Requested-With in WebView requests
             val stackTrace = Thread.currentThread().stackTrace
-            val isChromiumCall = stackTrace.any { trace ->
-                trace.className.lowercase() in setOf("org.chromium.base.buildinfo", "org.chromium.base.apkinfo") &&
-                    trace.methodName.lowercase() in setOf("getall", "getpackagename", "<init>")
+            for (trace in stackTrace) {
+                val cls = trace.className
+                if (
+                    (
+                        cls.equals("org.chromium.base.BuildInfo", ignoreCase = true) ||
+                            cls.equals("org.chromium.base.ApkInfo", ignoreCase = true)
+                        ) &&
+                    (
+                        trace.methodName.equals("getAll", ignoreCase = true) ||
+                            trace.methodName.equals("getPackageName", ignoreCase = true) ||
+                            trace.methodName == "<init>"
+                        )
+                ) {
+                    return cachedSpoofedPackageName
+                        ?: WebViewUtil.spoofedPackageName(applicationContext).also { cachedSpoofedPackageName = it }
+                }
             }
-
-            if (isChromiumCall) return WebViewUtil.spoofedPackageName(applicationContext)
         } catch (_: Exception) {
         }
 

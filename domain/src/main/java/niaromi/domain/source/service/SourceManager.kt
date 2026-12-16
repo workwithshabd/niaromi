@@ -13,6 +13,8 @@ interface SourceManager {
 
     suspend fun getOrStub(sourceKey: Long): Source
 
+    fun getOrStubNow(sourceKey: Long): Source
+
     suspend fun getAll(): List<Source>
 
     suspend fun getOnlineSources(): List<HttpSource>
