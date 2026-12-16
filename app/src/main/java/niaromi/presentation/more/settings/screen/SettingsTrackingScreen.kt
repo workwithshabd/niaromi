@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -56,7 +55,6 @@ import niaromi.data.track.myanimelist.MyAnimeListApi
 import niaromi.data.track.shikimori.ShikimoriApi
 import niaromi.domain.track.model.AutoTrackState
 import niaromi.icons.materialsymbols.MaterialSymbols
-import niaromi.icons.materialsymbols.automirroredrounded.Help
 import niaromi.icons.materialsymbols.rounded.Close
 import niaromi.icons.materialsymbols.roundedfilled.Visibility
 import niaromi.icons.materialsymbols.roundedfilled.VisibilityOff
@@ -76,13 +74,11 @@ data object SettingsTrackingScreen : SearchableSettings {
 
     @Composable
     override fun RowScope.AppBarAction() {
-        val uriHandler = LocalUriHandler.current
-        IconButton(onClick = { uriHandler.openUri("https://github.com/workwithshabd/niaromi") }) {
-            Icon(
-                imageVector = MaterialSymbols.AutoMirroredRounded.Help,
-                contentDescription = stringResource(MR.strings.tracking_guide),
-            )
-        }
+        SettingsHelp(
+            title = stringResource(MR.strings.tracking_guide),
+            message = "Sign in to a tracker, then link a title to its matching entry. Use the two progress " +
+                "settings to choose whether finishing a chapter or marking it as read updates the tracker.",
+        )
     }
 
     @Composable

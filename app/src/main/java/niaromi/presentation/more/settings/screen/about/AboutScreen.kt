@@ -172,7 +172,7 @@ fun AboutScreen() {
             item {
                 TextPreferenceWidget(
                     title = stringResource(MR.strings.privacy_policy),
-                    onPreferenceClick = { uriHandler.openUri("https://github.com/workwithshabd/niaromi") },
+                    onPreferenceClick = { uriHandler.openUri("https://workwithshabd.github.io/niaromi/privacy.html") },
                 )
             }
 

@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MultiChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -35,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.net.toUri
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.common.api.ApiException
@@ -61,8 +58,6 @@ import niaromi.data.export.LibraryExporter.ExportOptions
 import niaromi.domain.backup.service.BackupPreferences
 import niaromi.domain.manga.model.Manga
 import niaromi.domain.storage.service.StoragePreferences
-import niaromi.icons.materialsymbols.MaterialSymbols
-import niaromi.icons.materialsymbols.automirroredrounded.Help
 import niaromi.presentation.core.components.material.TextButton
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.util.collectAsState
@@ -91,13 +86,12 @@ data object SettingsDataScreen : SearchableSettings {
 
     @Composable
     override fun RowScope.AppBarAction() {
-        val uriHandler = LocalUriHandler.current
-        IconButton(onClick = { uriHandler.openUri(HELP_URL) }) {
-            Icon(
-                imageVector = MaterialSymbols.AutoMirroredRounded.Help,
-                contentDescription = stringResource(MR.strings.tracking_guide),
-            )
-        }
+        SettingsHelp(
+            title = stringResource(MR.strings.label_data_storage),
+            message = "Choose a folder for local backups. To restore one, select Restore backup " +
+                "and choose the backup file. For cloud backups, sign in to Google Drive and choose Backup to " +
+                "Google Drive now. Check the last sync time before changing devices.",
+        )
     }
 
     @Composable
