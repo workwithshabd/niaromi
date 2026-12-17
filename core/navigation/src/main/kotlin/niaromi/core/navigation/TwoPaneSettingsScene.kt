@@ -13,6 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavMetadataKey
 import androidx.navigation3.runtime.contains
@@ -22,7 +24,6 @@ import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 import niaromi.presentation.core.components.TwoPanelBox
 import niaromi.presentation.core.util.isTabletUi
-import soup.compose.material.motion.animation.materialSharedAxisX
 import soup.compose.material.motion.animation.rememberSlideDistance
 
 val LocalBackButtonVisibility = compositionLocalOf { true }
@@ -45,13 +46,15 @@ data class TwoPaneSettingsScene<T : Any>(
             endContent = {
                 CompositionLocalProvider(LocalBackButtonVisibility provides false) {
                     val slideDistance = rememberSlideDistance()
+                    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     AnimatedContent(
                         targetState = secondEntry to detailDepth,
                         contentKey = { (entry) -> entry.contentKey },
                         transitionSpec = {
-                            materialSharedAxisX(
+                            screenSlideTransition(
                                 forward = targetState.second >= initialState.second,
                                 slideDistance = slideDistance,
+                                isRtl = isRtl,
                             )
                         },
                     ) { (entry) ->

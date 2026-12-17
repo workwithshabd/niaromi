@@ -3,6 +3,14 @@ package niaromi.core.navigation
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -131,4 +139,49 @@ fun NavigatorDisplay(
         popTransitionSpec = popTransitionSpec,
         predictivePopTransitionSpec = predictivePopTransitionSpec,
     )
+}
+
+/**
+ * Overlapping horizontal slide-and-fade transition that avoids the mid-transition blank gap of sequential fades.
+ */
+fun screenSlideTransition(
+    forward: Boolean,
+    slideDistance: Int,
+    isRtl: Boolean = false,
+): ContentTransform {
+    val distance = if (isRtl) -slideDistance else slideDistance
+    val duration = 260
+    return if (forward) {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(
+                animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                initialOffsetX = { distance },
+            ) + fadeIn(
+                animationSpec = tween(160, easing = LinearOutSlowInEasing),
+            ),
+            initialContentExit = slideOutHorizontally(
+                animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                targetOffsetX = { -distance / 3 },
+            ) + fadeOut(
+                animationSpec = tween(200, delayMillis = 60, easing = FastOutLinearInEasing),
+            ),
+            targetContentZIndex = 1f,
+        )
+    } else {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(
+                animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                initialOffsetX = { -distance / 3 },
+            ) + fadeIn(
+                animationSpec = tween(180, easing = LinearOutSlowInEasing),
+            ),
+            initialContentExit = slideOutHorizontally(
+                animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                targetOffsetX = { distance },
+            ) + fadeOut(
+                animationSpec = tween(200, easing = FastOutLinearInEasing),
+            ),
+            targetContentZIndex = 0f,
+        )
+    }
 }

@@ -52,7 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.animation.doOnEnd
 import androidx.core.net.toUri
@@ -116,6 +118,7 @@ import niaromi.core.navigation.appEntries
 import niaromi.core.navigation.rememberNavigator
 import niaromi.core.navigation.rememberOverlaySheetSceneStrategy
 import niaromi.core.navigation.rememberTwoPaneSettingsSceneStrategy
+import niaromi.core.navigation.screenSlideTransition
 import niaromi.data.cache.ChapterCache
 import niaromi.data.download.DownloadCache
 import niaromi.data.notification.NotificationReceiver
@@ -151,7 +154,6 @@ import niaromi.util.system.isNavigationBarNeedsScrim
 import niaromi.util.system.toast
 import niaromi.util.system.updaterEnabled
 import niaromi.util.view.setComposeContent
-import soup.compose.material.motion.animation.materialSharedAxisX
 import soup.compose.material.motion.animation.rememberSlideDistance
 import tachiyomi.i18n.MR
 import kotlin.time.Clock
@@ -323,13 +325,18 @@ class MainActivity : BaseActivity() {
                     // Consume insets already used by app state banners
                     Box {
                         val slideDistance = rememberSlideDistance()
+                        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                         NavigatorDisplay(
                             navigator = navigator,
                             sceneStrategies = listOf(twoPaneStrategy, overlaySheetSceneStrategy),
-                            transitionSpec = { materialSharedAxisX(forward = true, slideDistance = slideDistance) },
-                            popTransitionSpec = { materialSharedAxisX(forward = false, slideDistance = slideDistance) },
+                            transitionSpec = {
+                                screenSlideTransition(forward = true, slideDistance = slideDistance, isRtl = isRtl)
+                            },
+                            popTransitionSpec = {
+                                screenSlideTransition(forward = false, slideDistance = slideDistance, isRtl = isRtl)
+                            },
                             predictivePopTransitionSpec = {
-                                materialSharedAxisX(forward = false, slideDistance = slideDistance)
+                                screenSlideTransition(forward = false, slideDistance = slideDistance, isRtl = isRtl)
                             },
                             entryDecorators = listOf(
                                 rememberSaveableStateHolderNavEntryDecorator(),
