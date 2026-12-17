@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -18,17 +19,20 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import coil3.Extras
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import niaromi.R
 import niaromi.app.di.appGraph
 import niaromi.domain.manga.model.asMangaCover
 import niaromi.presentation.util.rememberResourceBitmapPainter
+import kotlin.time.Duration.Companion.milliseconds
 import niaromi.domain.manga.model.MangaCover as CoverData
 
 enum class MangaCover(val ratio: Float) {
@@ -51,38 +55,65 @@ enum class MangaCover(val ratio: Float) {
         val cover = data as? CoverData
         val context = LocalContext.current
         var failed by remember(cover) { mutableStateOf(false) }
+        var retryAttempt by remember(cover) { mutableIntStateOf(0) }
         var recovered by remember(cover) { mutableStateOf<CoverData?>(null) }
 
         if (failed && cover != null) {
-            LaunchedEffect(cover) {
+            LaunchedEffect(cover, retryAttempt) {
+                if (retryAttempt == 0) {
+                    delay(1200.milliseconds)
+                    retryAttempt = 1
+                    return@LaunchedEffect
+                }
+                if (retryAttempt > 1) return@LaunchedEffect
+
                 val graph = context.appGraph
-                if (graph.sourceManager.get(cover.sourceId) is HttpSource) {
-                    recovered = coverRecoverySlots.withPermit {
+                if (
+                    !graph.coverCache.hasCachedCover(cover.url) &&
+                    graph.sourceManager.get(cover.sourceId) is HttpSource
+                ) {
+                    val recoveredCover = coverRecoverySlots.withPermit {
                         val manga = graph.getManga.await(cover.mangaId) ?: return@withPermit null
                         val current = manga.asMangaCover()
                         if (current != cover && !current.url.isNullOrBlank()) {
                             current
                         } else if (shouldRecoverCover(cover.mangaId)) {
-                            graph.updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true)
+                            graph.updateMangaFromRemote(
+                                manga = manga,
+                                fetchDetails = true,
+                                manualFetch = true,
+                                refreshCover = true,
+                            )
                                 .getOrNull()?.manga?.asMangaCover()
                         } else {
                             null
                         }
+                    }
+                    if (recoveredCover != null) {
+                        recovered = recoveredCover
+                        retryAttempt = 2
                     }
                 }
             }
         }
 
         val image = recovered ?: data
-        val model = if (animateCover || image == null) {
-            image
-        } else {
-            remember(context, image) {
+        val model = when {
+            image == null -> null
+            animateCover && retryAttempt == 0 -> image
+            else -> remember(context, image, animateCover, retryAttempt) {
                 ImageRequest.Builder(context)
                     .data(image)
-                    .interceptorCoroutineContext(kotlinx.coroutines.Dispatchers.IO)
-                    .precision(Precision.INEXACT)
-                    .crossfade(false)
+                    .apply {
+                        if (!animateCover) {
+                            interceptorCoroutineContext(kotlinx.coroutines.Dispatchers.IO)
+                            precision(Precision.INEXACT)
+                            crossfade(false)
+                        }
+                        if (retryAttempt > 0) {
+                            extras[RETRY_ATTEMPT_KEY] = retryAttempt
+                        }
+                    }
                     .build()
             }
         }
@@ -110,6 +141,9 @@ enum class MangaCover(val ratio: Float) {
                     },
                 ),
             fallback = errorPainter,
+            onSuccess = {
+                failed = false
+            },
             onError = {
                 failed = true
                 onError?.invoke()
@@ -120,11 +154,12 @@ enum class MangaCover(val ratio: Float) {
 }
 
 private val CoverPlaceholderPainter = ColorPainter(Color(0x1F888888))
+private val RETRY_ATTEMPT_KEY = Extras.Key(0)
 
 private val coverRecoverySlots = Semaphore(2)
 private val recentCoverRecoveries = LinkedHashMap<Long, Long>()
 
-private fun shouldRecoverCover(id: Long): Boolean {
+private fun shouldRecoverCover(id: Long): Boolean = synchronized(recentCoverRecoveries) {
     val now = SystemClock.elapsedRealtime()
     recentCoverRecoveries.entries.removeAll { now - it.value >= 300_000L }
     if (id in recentCoverRecoveries) return false

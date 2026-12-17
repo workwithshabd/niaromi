@@ -42,6 +42,7 @@ class UpdateMangaFromRemote(
         fetchChapters: Boolean = false,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
+        refreshCover: Boolean = false,
     ): Result<RemoteMangaUpdate> {
         val source = sourceManager.getOrStub(manga.source)
         return invoke(
@@ -51,6 +52,7 @@ class UpdateMangaFromRemote(
             fetchChapters = fetchChapters,
             manualFetch = manualFetch,
             fetchWindow = fetchWindow,
+            refreshCover = refreshCover,
         )
     }
 
@@ -110,8 +112,9 @@ class UpdateMangaFromRemote(
                 null
             }
 
-        val keepLibraryCover = localManga.favorite && !refreshCover &&
+        val hasExistingCover = !localManga.thumbnailUrl.isNullOrBlank() ||
             coverCache.hasCachedCover(localManga.thumbnailUrl)
+        val keepLibraryCover = localManga.favorite && !refreshCover && hasExistingCover
         val thumbnailUrl = remoteManga.thumbnail_url?.takeIf { it.isNotEmpty() && !keepLibraryCover }
 
         val coverLastModified = when {
