@@ -237,10 +237,10 @@ code {
 }
 
 .hero h1 {
-  font-size: clamp(3rem, 6.2vw, 5.2rem);
+  font-size: clamp(2.35rem, 4.3vw, 3.65rem);
   font-weight: 800;
-  line-height: 0.98;
-  letter-spacing: -0.045em;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
   color: var(--ink);
 }
 
@@ -893,6 +893,22 @@ code {
   border: 1px solid var(--line);
   background: var(--surface-soft);
   font-size: 0.92rem;
+}
+
+.download-caption {
+  margin-top: 0.75rem;
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+}
+
+.notice-box {
+  margin-top: 1rem;
+  padding: 1.15rem 1.5rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.88rem;
+  color: var(--ink-soft);
 }
 
 /* Footer */

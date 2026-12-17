@@ -4,11 +4,12 @@
 
 **An Android reader for manga, manhwa, comics, and EPUB books.**
 
+[![Official Website](https://img.shields.io/badge/Website-niaromi-523E7A?style=for-the-badge)](https://workwithshabd.github.io/niaromi/)
 [![Download the latest APK](https://img.shields.io/badge/Download-Latest%20APK-725AC1?style=for-the-badge)](https://github.com/workwithshabd/niaromi/releases/latest)
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-27845B?style=for-the-badge)](#get-niaromi)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-266DB2?style=for-the-badge)](LICENSE)
 
-[Get Niaromi](#get-niaromi) · [Features](#features) · [Report a problem](#report-a-problem) · [Build from source](#build-from-source)
+[Official website](https://workwithshabd.github.io/niaromi/) · [Get Niaromi](#get-niaromi) · [Features](#features) · [Report a problem](#report-a-problem) · [Build from source](#build-from-source)
 
 </div>
 

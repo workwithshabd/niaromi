@@ -3,13 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Official direct-download hub for Niaromi — an open-source Android reader for manga, manhwa, comics, and EPUB books. Download the latest signed APK directly with no store required.">
+  <meta name="description" content="Niaromi is an open-source Android reader for manga, manhwa, comics, and EPUB books. Download the official APK from GitHub Releases.">
   <meta name="theme-color" content="#faf9f6">
-  <title>Niaromi — Direct APK Download &amp; Minimalist Android Reader</title>
+  <title>Niaromi | Android Manga, Comics &amp; EPUB Reader</title>
+  <link rel="canonical" href="https://workwithshabd.github.io/niaromi/">
+  <link rel="icon" type="image/png" href="niaromi-icon.png">
+  <link rel="apple-touch-icon" href="niaromi-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Niaromi">
+  <meta property="og:title" content="Niaromi | Android Manga, Comics &amp; EPUB Reader">
+  <meta property="og:description" content="Niaromi is an open-source Android reader for manga, manhwa, comics, and EPUB books. Download the official APK from GitHub Releases.">
+  <meta property="og:url" content="https://workwithshabd.github.io/niaromi/">
+  <meta property="og:image" content="https://workwithshabd.github.io/niaromi/niaromi-icon.png">
+  <meta property="og:image:width" content="432">
+  <meta property="og:image:height" content="432">
+  <meta property="og:image:alt" content="Niaromi logo">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Niaromi | Android Manga, Comics &amp; EPUB Reader">
+  <meta name="twitter:description" content="Niaromi is an open-source Android reader for manga, manhwa, comics, and EPUB books. Download the official APK from GitHub Releases.">
+  <meta name="twitter:image" content="https://workwithshabd.github.io/niaromi/niaromi-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&amp;family=JetBrains+Mono:wght@500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap">
   <link rel="stylesheet" href="niaromi-v2.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Niaromi",
+    "description": "Niaromi is an open-source Android reader for manga, manhwa, comics, and EPUB books. Download the official APK from GitHub Releases.",
+    "url": "https://workwithshabd.github.io/niaromi/",
+    "image": "https://workwithshabd.github.io/niaromi/niaromi-icon.png",
+    "applicationCategory": "EntertainmentApplication",
+    "operatingSystem": "Android 8.0+",
+    "downloadUrl": "https://github.com/workwithshabd/niaromi/releases/latest",
+    "license": "https://github.com/workwithshabd/niaromi/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "workwithshabd",
+      "url": "https://github.com/workwithshabd"
+    },
+    "sameAs": [
+      "https://github.com/workwithshabd/niaromi"
+    ]
+  }
+  </script>
   <script src="release.js" defer></script>
 </head>
 <body class="landing">
@@ -44,29 +82,29 @@
       <div class="hero-copy">
         <a class="release-pill" href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-page>
           <span class="release-dot" aria-hidden="true"></span>
-          <span>Live Release</span>
+          <span>GitHub Release</span>
           <strong data-release-tag>Latest</strong>
           <span class="release-pill-sep" aria-hidden="true">·</span>
-          <span class="release-pill-date" data-release-date>Direct APK available</span>
+          <span class="release-pill-date" data-release-date>Official Android build</span>
           <span aria-hidden="true">↗</span>
         </a>
 
-        <h1 id="hero-heading">Quiet space<br>for <em>every page.</em></h1>
-        <p class="hero-lead">Official direct-download hub for <strong>Niaromi</strong>—an open-source Android reader for manga, manhwa, comics, and EPUB books. Grab the newest signed APK directly here, with no store or sign-up required.</p>
+        <h1 id="hero-heading">Niaromi: An open-source manga and <em>EPUB reader</em> for Android</h1>
+        <p class="hero-lead">Niaromi is a library-first open-source Android reader for manga, manhwa, comics, and EPUB books, maintained by <a href="https://github.com/workwithshabd">@workwithshabd</a> and built on Mihon. Organize categories, track reading progress, read offline, and download the signed build directly without a store or account.</p>
 
         <div class="actions">
-          <a class="download-btn" href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-download>
-            <span>Download APK</span>
+          <a class="download-btn" href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-page>
+            <span>Download Niaromi for Android</span>
             <span class="btn-badge" data-release-tag>Latest</span>
-            <span class="btn-badge" data-release-size>Universal</span>
           </a>
-          <a class="secondary-btn" href="#download">All device builds <span aria-hidden="true">↓</span></a>
+          <a class="secondary-btn" href="#download">Direct APK builds <span aria-hidden="true">↓</span></a>
         </div>
+        <p class="download-caption">Downloads are hosted on the official <a href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-page>GitHub Releases page</a>. Inspect the <a href="https://github.com/workwithshabd/niaromi">open-source repository</a> anytime.</p>
 
         <ul class="trust-row">
           <li>Android 8.0 or later</li>
-          <li>Signed GitHub release APK</li>
-          <li>Apache 2.0 open source</li>
+          <li>Apache License 2.0</li>
+          <li>No Firebase Analytics or Crashlytics</li>
         </ul>
       </div>
 
@@ -80,7 +118,7 @@
             </svg>
           </span>
           <div>
-            <strong>Auto-synced release</strong>
+            <strong>Latest GitHub Release</strong>
             <span data-release-tag>Latest</span>
           </div>
         </div>
@@ -135,10 +173,10 @@
     <section class="features wrap" id="features" aria-labelledby="features-heading">
       <div class="section-head">
         <div>
-          <p class="section-kicker">Design &amp; workflow</p>
+          <p class="section-kicker">Features</p>
           <h2 id="features-heading">Minimalist where it counts.</h2>
         </div>
-        <p>Three focused destinations—Home, Explore, and Settings—built with smooth native transitions and distraction-free reading.</p>
+        <p>Three focused destinations—Home, Explore, and Settings—built with Android Material 3 design and distraction-free reading.</p>
       </div>
 
       <div class="bento-grid">
@@ -150,10 +188,10 @@
                   <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
                 </svg>
               </span>
-              <span class="bento-chip">HOME &amp; CATEGORIES</span>
+              <span class="bento-chip">HOME &amp; COLLECTIONS</span>
             </div>
-            <h3>A visual shelf that stays organized</h3>
-            <p>Group titles by custom categories or primary genres, see fresh chapters right on Home, and jump seamlessly back into the exact page where you stopped.</p>
+            <h3>A library-first shelf that stays organized</h3>
+            <p>Browse recent chapters from Home, sort titles by last read or unread count, and organize manga, comics, and books by genre or custom collections with configurable grids.</p>
           </div>
           <div class="bento-visual" aria-hidden="true">
             <span class="ui-chip active">All Titles</span>
@@ -172,10 +210,10 @@
                   <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
                 </svg>
               </span>
-              <span class="bento-chip">EXPLORE</span>
+              <span class="bento-chip">EXPLORE &amp; EXTENSIONS</span>
             </div>
-            <h3>Extensions &amp; source search</h3>
-            <p>Search across installed sources from Explore and prioritize the catalogs you rely on most, with smart background chapter checks.</p>
+            <h3>Search extensions and discover titles</h3>
+            <p>Search across installed third-party extensions from Explore, prioritize preferred sources, and use smart silent library update checks while reading.</p>
           </div>
           <div class="bento-visual" aria-hidden="true">
             <span class="ui-chip active">Installed Sources</span>
@@ -195,13 +233,13 @@
               </span>
               <span class="bento-chip">OFFLINE &amp; EPUB</span>
             </div>
-            <h3>Built for offline reading</h3>
-            <p>Download whole arcs or chapters, import local EPUB books from your storage, and read with zero network noise or tracking.</p>
+            <h3>Download chapters and import EPUB books</h3>
+            <p>Save chapters for offline reading, import local EPUB books, pick Light, Dark, System, or pure black mode, and resume from your exact reading progress.</p>
           </div>
           <div class="bento-visual" aria-hidden="true">
             <span class="ui-chip">Offline queue</span>
             <span class="ui-chip">Local EPUB</span>
-            <span class="ui-chip">Zero telemetry</span>
+            <span class="ui-chip">No Firebase Analytics</span>
           </div>
         </article>
 
@@ -215,13 +253,13 @@
               </span>
               <span class="bento-chip">.NIAROMI BACKUPS</span>
             </div>
-            <h3>Portable local &amp; Google Drive backups</h3>
-            <p>Save your entire library, read history, and settings into a portable <code>.niaromi</code> snapshot anytime—or connect Google Drive to restore across devices effortlessly.</p>
+            <h3>Local .niaromi and optional Google Drive backups</h3>
+            <p>Create and restore portable <code>.niaromi</code> backups locally on your device anytime, or connect Google Drive to back up and restore across Android devices.</p>
           </div>
           <div class="bento-visual" aria-hidden="true">
             <span class="ui-chip active">backup.niaromi</span>
             <span class="ui-chip">Google Drive Sync</span>
-            <span class="ui-chip">Auto Backup</span>
+            <span class="ui-chip">Settings &amp; Progress</span>
           </div>
         </article>
       </div>
@@ -229,21 +267,21 @@
 
     <section class="download-hub wrap" id="download" aria-labelledby="download-heading">
       <div class="download-summary">
-        <p class="section-kicker">Direct APK hub</p>
-        <h2 id="download-heading">Always the latest build.</h2>
-        <p>Every download button on this page resolves dynamically from GitHub Releases, catching new releases the moment they publish. Pick the <strong>Universal APK</strong> if you want one build guaranteed to work across any Android device.</p>
+        <p class="section-kicker">Official Android builds</p>
+        <h2 id="download-heading">Download from GitHub Releases.</h2>
+        <p>All official Niaromi builds are distributed exclusively through <a href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-page>GitHub Releases</a>—no unofficial mirrors, no Play Store, and no account needed. Download the <strong>Universal APK</strong> if you aren’t sure which CPU build your device needs.</p>
 
         <div class="actions">
           <a class="download-btn" href="https://github.com/workwithshabd/niaromi/releases/latest" data-abi="universal">
-            <span>Direct Download (Universal)</span>
+            <span>Direct Download (Universal APK)</span>
             <span class="btn-badge" data-release-tag>Latest</span>
           </a>
-          <a class="secondary-btn" href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-page>Release notes ↗</a>
+          <a class="secondary-btn" href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-page>View on GitHub Releases ↗</a>
         </div>
 
         <div class="release-meta-grid">
           <div>
-            <span>Active version</span>
+            <span>Latest release</span>
             <strong data-release-tag>Latest</strong>
           </div>
           <div>
@@ -257,16 +295,16 @@
         </div>
       </div>
 
-      <div class="abi-panel" aria-label="Architecture-specific direct downloads">
+      <div class="abi-panel" aria-label="Architecture-specific APK builds on GitHub Releases">
         <div class="abi-panel-head">
-          <h3>Smaller per-CPU APK builds</h3>
-          <span>Direct from GitHub Releases</span>
+          <h3>Architecture-specific APKs</h3>
+          <span>Official GitHub Release assets</span>
         </div>
 
         <a class="abi-row" href="https://github.com/workwithshabd/niaromi/releases/latest" data-abi="arm64-v8a">
           <div>
             <strong>arm64-v8a</strong>
-            <span class="abi-desc">Modern 64-bit Android phones &amp; tablets</span>
+            <span class="abi-desc">Modern 64-bit ARM Android phones &amp; tablets</span>
           </div>
           <span class="abi-right"><span data-abi-meta>APK</span> <span aria-hidden="true">↓</span></span>
         </a>
@@ -298,32 +336,36 @@
     </section>
 
     <section class="install-guide wrap" id="install" aria-labelledby="install-heading">
-      <p class="section-kicker">Direct sideload guide</p>
-      <h2 id="install-heading">Up and running in seconds.</h2>
+      <p class="section-kicker">Install &amp; update</p>
+      <h2 id="install-heading">Install and update on Android.</h2>
 
       <div class="steps-grid">
         <article class="step-card">
           <span class="step-num">01</span>
-          <h3>Download APK</h3>
-          <p>Tap <strong>Download APK</strong> for Universal, or select your device’s architecture (<code>arm64-v8a</code> on most modern Android phones).</p>
+          <h3>Get the signed APK</h3>
+          <p>Requires <strong>Android 8.0 or later</strong>. Download the Universal APK (or <code>arm64-v8a</code> / <code>armeabi-v7a</code> if you know your device ABI) from <a href="https://github.com/workwithshabd/niaromi/releases/latest" data-release-page>GitHub Releases</a>.</p>
         </article>
 
         <article class="step-card">
           <span class="step-num">02</span>
-          <h3>Approve install</h3>
-          <p>Open the downloaded <code>.apk</code> file from notifications or Files and allow <strong>Install unknown apps</strong> once if Android asks.</p>
+          <h3>Install on Android</h3>
+          <p>Open the downloaded <code>.apk</code> file from your browser or Files app and allow <strong>Install unknown apps</strong> when Android prompts.</p>
         </article>
 
         <article class="step-card">
           <span class="step-num">03</span>
-          <h3>Update effortlessly</h3>
-          <p>Open <strong>Settings → About → Check for updates</strong> inside Niaromi anytime, or return here for live links to the newest build.</p>
+          <h3>Update in-app</h3>
+          <p>Already installed? Open <strong>Niaromi → Settings → About → Check for updates</strong>. In-place updates require a build signed with the same release certificate.</p>
         </article>
       </div>
 
+      <div class="notice-box">
+        <strong>Reader notice:</strong> Niaromi is a reading client and does not host or distribute manga, comics, or books. Installed extensions retrieve content from third-party sources. Niaromi builds on the <a href="https://github.com/mihonapp/mihon">Mihon</a> project and its upstream contributors; Niaromi and Mihon are separate projects licensed under the <a href="https://github.com/workwithshabd/niaromi/blob/main/LICENSE">Apache License 2.0</a>.
+      </div>
+
       <div class="support-strip">
-        <p><strong>Questions or bug reports?</strong> Open an issue on GitHub with your Niaromi version and Android device info.</p>
-        <a class="secondary-btn" href="https://github.com/workwithshabd/niaromi/issues">Report an issue ↗</a>
+        <p><strong>Need support or want to report a bug?</strong> Open an issue on GitHub with your Niaromi version, phone model, and Android version, or contact maintainer <a href="https://github.com/workwithshabd">@workwithshabd</a>.</p>
+        <a class="secondary-btn" href="https://github.com/workwithshabd/niaromi/issues">GitHub Issues ↗</a>
       </div>
     </section>
   </main>
@@ -332,7 +374,7 @@
     <div class="wrap footer-inner">
       <p>
         <a class="brand" href="./"><span class="brand-word">niaromi</span></a><br>
-        An open-source Android reader built on <a href="https://github.com/mihonapp/mihon">Mihon</a>.
+        Maintained by <a href="https://github.com/workwithshabd">@workwithshabd</a> · Open-source reader built on <a href="https://github.com/mihonapp/mihon">Mihon</a> (<a href="https://github.com/workwithshabd/niaromi/blob/main/LICENSE">Apache License 2.0</a>).
       </p>
       <nav class="footer-nav" aria-label="Footer navigation">
         <a href="privacy.html">Privacy policy</a>
