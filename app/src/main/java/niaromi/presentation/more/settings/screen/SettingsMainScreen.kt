@@ -83,6 +83,7 @@ import niaromi.icons.materialsymbols.rounded.Eyeglasses2
 import niaromi.icons.materialsymbols.rounded.Info
 import niaromi.icons.materialsymbols.rounded.KeyboardArrowRight
 import niaromi.icons.materialsymbols.rounded.Palette
+import niaromi.icons.materialsymbols.rounded.Public
 import niaromi.icons.materialsymbols.rounded.QueryStats
 import niaromi.icons.materialsymbols.rounded.Schedule
 import niaromi.icons.materialsymbols.rounded.Search
@@ -166,7 +167,8 @@ data object SettingsMainScreen : NavKey {
 
         LaunchedEffect(selectedScreen) {
             if (selectedScreen != null) {
-                var firstRow = 9
+                // Header + 3 status/toggle rows + header + 4 tool rows + first section header
+                var firstRow = 10
                 for (section in sections) {
                     val index = section.items.indexOfFirst { it.screen == selectedScreen }
                     if (index >= 0) {
@@ -214,7 +216,7 @@ data object SettingsMainScreen : NavKey {
                         contentPadding = PaddingValues(top = SearchHeaderHeight, bottom = 120.dp),
                     ) {
                         item(key = "quick_controls_header") {
-                            SettingsGroupHeading("Quick controls & tools")
+                            SettingsGroupHeading("Status & quick toggles")
                         }
 
                         item(key = "quick_library_update_progress") {
@@ -227,7 +229,7 @@ data object SettingsMainScreen : NavKey {
                             SettingsGroupRow(first = false, last = false) {
                                 QuickToggleRow(
                                     title = "Downloaded only",
-                                    subtitle = "Only show titles that are saved locally on device",
+                                    subtitle = "Show only downloaded titles",
                                     icon = MaterialSymbols.Rounded.CloudOff,
                                     checked = downloadedOnly,
                                     onCheckedChange = { downloadedOnlyPref.set(it) },
@@ -236,13 +238,28 @@ data object SettingsMainScreen : NavKey {
                         }
 
                         item(key = "quick_incognito") {
-                            SettingsGroupRow(first = false, last = false) {
+                            SettingsGroupRow(first = false, last = true) {
                                 QuickToggleRow(
                                     title = "Incognito mode",
-                                    subtitle = "Pauses reading history and download tracking",
+                                    subtitle = "Pause history and tracker updates",
                                     icon = MaterialSymbols.Rounded.Eyeglasses2,
                                     checked = incognitoMode,
                                     onCheckedChange = { incognitoModePref.set(it) },
+                                )
+                            }
+                        }
+
+                        item(key = "tools_header") {
+                            SettingsGroupHeading("Tools & activity")
+                        }
+
+                        item(key = "quick_categories") {
+                            SettingsGroupRow(first = true, last = false) {
+                                QuickToolRow(
+                                    title = "Categories",
+                                    subtitle = "Organize library collections",
+                                    icon = MaterialSymbols.AutoMirroredRounded.Label,
+                                    onClick = { navigator.push(CategoryRoute) },
                                 )
                             }
                         }
@@ -251,20 +268,9 @@ data object SettingsMainScreen : NavKey {
                             SettingsGroupRow(first = false, last = false) {
                                 QuickToolRow(
                                     title = "Download queue",
-                                    subtitle = "View and manage active and pending downloads",
+                                    subtitle = "Manage active and queued downloads",
                                     icon = MaterialSymbols.Rounded.Download,
                                     onClick = { navigator.push(DownloadQueueRoute) },
-                                )
-                            }
-                        }
-
-                        item(key = "quick_categories") {
-                            SettingsGroupRow(first = false, last = false) {
-                                QuickToolRow(
-                                    title = "Categories",
-                                    subtitle = "Create, sort and manage custom library categories",
-                                    icon = MaterialSymbols.AutoMirroredRounded.Label,
-                                    onClick = { navigator.push(CategoryRoute) },
                                 )
                             }
                         }
@@ -272,8 +278,8 @@ data object SettingsMainScreen : NavKey {
                         item(key = "quick_history") {
                             SettingsGroupRow(first = false, last = false) {
                                 QuickToolRow(
-                                    title = "Reading history",
-                                    subtitle = "View recently read chapters and resume reading",
+                                    title = "History",
+                                    subtitle = "Recently read chapters and progress",
                                     icon = MaterialSymbols.Rounded.Schedule,
                                     onClick = { navigator.push(HistoryRoute) },
                                 )
@@ -284,7 +290,7 @@ data object SettingsMainScreen : NavKey {
                             SettingsGroupRow(first = false, last = true) {
                                 QuickToolRow(
                                     title = "Statistics",
-                                    subtitle = "View total chapters read, time spent and charts",
+                                    subtitle = "Chapters read, time spent and charts",
                                     icon = MaterialSymbols.Rounded.QueryStats,
                                     onClick = { navigator.push(StatsRoute) },
                                 )
@@ -381,12 +387,6 @@ data object SettingsMainScreen : NavKey {
             screen = SettingsReaderScreen,
         ),
         Item(
-            titleRes = MR.strings.history,
-            formatSubtitle = { "Recently read chapters and progress" },
-            icon = MaterialSymbols.Rounded.Schedule,
-            screen = HistoryRoute,
-        ),
-        Item(
             titleRes = MR.strings.pref_category_downloads,
             subtitleRes = MR.strings.pref_downloads_summary,
             icon = MaterialSymbols.Rounded.Download,
@@ -398,17 +398,20 @@ data object SettingsMainScreen : NavKey {
             icon = MaterialSymbols.Rounded.Sync,
             screen = SettingsTrackingScreen,
         ),
-        Item(
-            titleRes = MR.strings.label_extensions,
-            formatSubtitle = { "Manage installed extensions and migrate sources" },
-            icon = MaterialSymbols.Rounded.Explore,
-            screen = ExtensionMigrationRoute(),
-        ),
+    )
+
+    private val sourcesExtensionItems = listOf(
         Item(
             titleRes = MR.strings.browse,
             subtitleRes = MR.strings.pref_browse_summary,
-            icon = MaterialSymbols.Rounded.Explore,
+            icon = MaterialSymbols.Rounded.Public,
             screen = SettingsBrowseScreen,
+        ),
+        Item(
+            titleRes = MR.strings.label_extensions,
+            formatSubtitle = { "Installed extensions, stores and migration" },
+            icon = MaterialSymbols.Rounded.Explore,
+            screen = ExtensionMigrationRoute(),
         ),
     )
 
@@ -435,18 +438,16 @@ data object SettingsMainScreen : NavKey {
             screen = SettingsDataScreen,
         ),
         Item(
-            titleRes = MR.strings.check_for_updates,
-            formatSubtitle = {
-                "Check and push updates from GitHub ($GITHUB_REPO)"
-            },
-            icon = SimpleIcons.Github,
-            isUpdateAction = true,
-        ),
-        Item(
             titleRes = MR.strings.pref_category_advanced,
             subtitleRes = MR.strings.pref_advanced_summary,
             icon = MaterialSymbols.Rounded.Code,
             screen = SettingsAdvancedScreen,
+        ),
+        Item(
+            titleRes = MR.strings.check_for_updates,
+            formatSubtitle = { "Check GitHub releases ($GITHUB_REPO)" },
+            icon = SimpleIcons.Github,
+            isUpdateAction = true,
         ),
         Item(
             titleRes = MR.strings.pref_category_about,
@@ -460,8 +461,12 @@ data object SettingsMainScreen : NavKey {
 
     private val sections = listOf(
         SettingsSection(
-            title = "Reading & content",
+            title = "Library & reading",
             items = readingItems,
+        ),
+        SettingsSection(
+            title = "Sources & extensions",
+            items = sourcesExtensionItems,
         ),
         SettingsSection(
             title = "Appearance & security",
