@@ -9,7 +9,7 @@
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-27845B?style=for-the-badge)](#get-niaromi)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-266DB2?style=for-the-badge)](LICENSE)
 
-[Official website](https://workwithshabd.github.io/niaromi/) · [Get Niaromi](#get-niaromi) · [Features](#features) · [Report a problem](#report-a-problem) · [Build from source](#build-from-source)
+[Official website](https://workwithshabd.github.io/niaromi/) · [Get Niaromi](#get-niaromi) · [Features](#features) · [Report a problem](#report-a-problem)
 
 </div>
 
@@ -45,17 +45,6 @@ Niaromi is a reading client. It does not host or distribute manga, comics, or bo
 Open a [GitHub issue](https://github.com/workwithshabd/niaromi/issues) with your Niaromi version, phone model, Android version, and the steps that reproduce the problem. If the app crashes, use **Share crash log** on the crash screen. Review the log before posting it publicly.
 
 You can also tag [@workwithshabd on X](https://x.com/workwithshabd) or mention **workwithshabd** on Discord.
-
-## Build from source
-
-Open the repository in Android Studio. CI uses **JDK 21**. Install the Android SDK components requested by Gradle, then run:
-
-```sh
-./gradlew :app:assembleDebug
-./gradlew check
-```
-
-Debug APKs are written to `app/build/outputs/apk/debug/`.
 
 ## Credits and license
 
