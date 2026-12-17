@@ -147,6 +147,7 @@ data object SettingsLibraryScreen : SearchableSettings {
                     preference = autoUpdateIntervalPref,
                     entries = mapOf(
                         0 to stringResource(MR.strings.update_never),
+                        1 to stringResource(MR.strings.update_1hour),
                         12 to stringResource(MR.strings.update_12hour),
                         24 to stringResource(MR.strings.update_24hour),
                         48 to stringResource(MR.strings.update_48hour),
@@ -158,6 +159,11 @@ data object SettingsLibraryScreen : SearchableSettings {
                         LibraryUpdateWorker.setupTask(context, it)
                         true
                     },
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.autoUpdateWhileOpen,
+                    title = stringResource(MR.strings.pref_library_update_while_open),
+                    subtitle = stringResource(MR.strings.pref_library_update_while_open_summary),
                 ),
                 Preference.PreferenceItem.MultiSelectListPreference(
                     preference = libraryPreferences.autoUpdateDeviceRestrictions,

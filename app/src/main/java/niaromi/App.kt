@@ -11,9 +11,11 @@ import android.os.Build
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.preference.PreferenceManager
+import androidx.work.WorkInfo
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import dev.zacsweers.metro.Inject
@@ -22,8 +24,14 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
@@ -43,8 +51,10 @@ import niaromi.crash.CrashActivity
 import niaromi.crash.GlobalExceptionHandler
 import niaromi.data.cache.CoverCache
 import niaromi.data.coil.createAppImageLoader
+import niaromi.data.library.LibraryUpdateWorker
 import niaromi.data.notification.Notifications
 import niaromi.domain.base.BasePreferences
+import niaromi.domain.library.service.LibraryPreferences
 import niaromi.domain.source.service.SourceManager
 import niaromi.domain.ui.UiPreferences
 import niaromi.domain.ui.model.applyAppThemeMode
@@ -55,12 +65,17 @@ import niaromi.util.system.WebViewUtil
 import niaromi.util.system.cancelNotification
 import niaromi.util.system.isDebugBuildType
 import niaromi.util.system.notify
+import niaromi.util.system.workManager
 import org.conscrypt.Conscrypt
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.InjektScope
 import java.security.Security
 import kotlin.concurrent.thread
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import niaromi.icons.materialsymbols.R as MaterialSymbolsR
 
 class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factory, GraphProvider<AppGraph> {
@@ -74,6 +89,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     @Inject private lateinit var basePreferences: BasePreferences
 
     @Inject private lateinit var networkPreferences: NetworkPreferences
+
+    @Inject private lateinit var libraryPreferences: LibraryPreferences
 
     @Inject private lateinit var uiPreferences: UiPreferences
 
@@ -94,6 +111,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     private lateinit var scope: CoroutineScope
 
     private val disableIncognitoReceiver = DisableIncognitoReceiver()
+    private var foregroundUpdateJob: Job? = null
 
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
@@ -160,6 +178,13 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // Updates widget update
         widgetManager.init(scope)
 
+        merge(
+            libraryPreferences.autoUpdateWhileOpen.changes().drop(1),
+            libraryPreferences.autoUpdateInterval.changes().drop(1),
+        )
+            .onEach { restartForegroundUpdateLoop() }
+            .launchIn(scope)
+
         if (!LogcatLogger.isInstalled) {
             val minLogPriority = when {
                 networkPreferences.verboseLogging.get() -> LogPriority.VERBOSE
@@ -202,12 +227,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     override fun onStart(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStart(this)
+        restartForegroundUpdateLoop()
     }
 
     private var checkedExtensions = false
 
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped(this)
+        foregroundUpdateJob?.cancel()
+        foregroundUpdateJob = null
         // Store refresh downloads and parses entire catalogs. Keep it out of the first foreground session.
         if (!checkedExtensions) {
             checkedExtensions = true
@@ -249,6 +277,57 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
 
         return super.getPackageName()
+    }
+
+    private fun restartForegroundUpdateLoop() {
+        foregroundUpdateJob?.cancel()
+        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            return
+        }
+        foregroundUpdateJob = scope.launch(Dispatchers.IO) {
+            val wm = workManager
+            var firstPass = true
+            while (isActive) {
+                val whileOpen = libraryPreferences.autoUpdateWhileOpen.get()
+                val intervalHours = libraryPreferences.autoUpdateInterval.get()
+                if (!whileOpen && intervalHours <= 0) break
+
+                if (firstPass) {
+                    firstPass = false
+                    // Let startup finish before queueing an internal library refresh
+                    delay(5.seconds)
+                } else if (whileOpen) {
+                    // Brief cooldown between continuous foreground checks
+                    delay(2.minutes)
+                }
+
+                wm.getWorkInfosByTagFlow(LibraryUpdateWorker.TAG)
+                    .first { infos ->
+                        infos.none { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+                    }
+
+                if (!whileOpen && intervalHours > 0) {
+                    val lastUpdated = libraryPreferences.lastUpdatedTimestamp.get()
+                    val intervalMs = intervalHours.hours.inWholeMilliseconds
+                    val elapsed = (Clock.System.now().toEpochMilliseconds() - lastUpdated).coerceAtLeast(0L)
+                    val remaining = (intervalMs - elapsed).coerceAtLeast(0L)
+                    if (remaining > 0L) {
+                        delay(remaining)
+                    }
+                }
+
+                if (!isActive) break
+                if (!libraryPreferences.autoUpdateWhileOpen.get() && libraryPreferences.autoUpdateInterval.get() <= 0) {
+                    break
+                }
+
+                LibraryUpdateWorker.startNow(
+                    workManager = wm,
+                    isInternalAuto = true,
+                )
+                delay(2.seconds)
+            }
+        }
     }
 
     private fun setupNotificationChannels() {

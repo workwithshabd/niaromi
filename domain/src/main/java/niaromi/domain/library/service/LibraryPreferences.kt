@@ -50,6 +50,7 @@ class LibraryPreferences(
         0L,
     )
     val autoUpdateInterval: Preference<Int> = preferenceStore.getInt("pref_library_update_interval_key", 0)
+    val autoUpdateWhileOpen: Preference<Boolean> = preferenceStore.getBoolean("pref_library_update_while_open", false)
 
     val autoUpdateDeviceRestrictions: Preference<Set<String>> = preferenceStore.getStringSet(
         "library_update_restriction",
