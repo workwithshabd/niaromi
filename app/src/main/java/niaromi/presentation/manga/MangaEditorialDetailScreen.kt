@@ -383,8 +383,12 @@ fun MangaEditorialDetailScreen(
     val startHeroCenterY = listTopRelRoot + actualHeroHeightPx / 2f
     val endHeroCenterY = slotCenterRelRoot.takeIf { it > 0f } ?: (startHeroCenterY - minHeaderTravelPx)
     val headerTravelPx = (startHeroCenterY - endHeroCenterY).coerceAtLeast(minHeaderTravelPx)
+    val headerTransitionSpanPx = (headerTravelPx * 1.65f).coerceAtLeast(with(density) { 80.dp.toPx() })
+    val categoryAnticipationPx = with(density) { 18.dp.toPx() }
+    val categoryExitSpanPx = categoryAnticipationPx + headerTransitionSpanPx * 0.78f
 
-    val headerCollapseProgress by remember(listState, startHeroCenterY, headerTravelPx) {
+    // Keep scroll progress as State<Float> read only inside graphicsLayer so scrolling causes zero recompositions.
+    val headerCollapseState = remember(listState, headerTransitionSpanPx) {
         derivedStateOf {
             when {
                 listState.firstVisibleItemIndex > 0 -> 1f
@@ -392,12 +396,23 @@ fun MangaEditorialDetailScreen(
                 else -> {
                     val heroTopRelList = heroOffsetInItem0Px - listState.firstVisibleItemScrollOffset
                     val pastTouchPx = (-heroTopRelList).coerceAtLeast(0f)
-                    (pastTouchPx / headerTravelPx).coerceIn(0f, 1f)
+                    (pastTouchPx / headerTransitionSpanPx).coerceIn(0f, 1f)
                 }
             }
         }
     }
-    val showFloatingHeaderTitle = headerCollapseProgress > 0f
+    val categoryCollapseState = remember(listState, categoryExitSpanPx, categoryAnticipationPx) {
+        derivedStateOf {
+            when {
+                listState.firstVisibleItemIndex > 0 -> 1f
+                toolbarBottom <= 0f || headerSlotCenterY <= 0f -> 0f
+                else -> {
+                    val heroTopRelList = heroOffsetInItem0Px - listState.firstVisibleItemScrollOffset
+                    ((categoryAnticipationPx - heroTopRelList) / categoryExitSpanPx).coerceIn(0f, 1f)
+                }
+            }
+        }
+    }
     val refreshState = rememberSpringRefreshState()
     val pull = rememberRefreshPull(refreshState)
     val currentMangaId by rememberUpdatedState(currentManga.id)
@@ -506,7 +521,7 @@ fun MangaEditorialDetailScreen(
         ) {
             DetailTopBar(
                 categoryHeading = categoryHeading,
-                collapseProgress = headerCollapseProgress,
+                categoryCollapseProgress = { categoryCollapseState.value },
                 modifier = Modifier.onGloballyPositioned { toolbarBottom = it.positionInRoot().y + it.size.height },
                 onSlotMeasured = { centerY, widthPx, heightPx ->
                     headerSlotCenterY = centerY
@@ -716,7 +731,7 @@ fun MangaEditorialDetailScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier
                                                 .graphicsLayer {
-                                                    alpha = if (showFloatingHeaderTitle) 0f else 1f
+                                                    alpha = if (headerCollapseState.value > 0f) 0f else 1f
                                                 }
                                                 .clickable(
                                                     interactionSource = remember { MutableInteractionSource() },
@@ -1141,31 +1156,36 @@ fun MangaEditorialDetailScreen(
             }
         }
 
-        // Render the docked hero title unclipped over the toolbar so the existing heading glides directly into the top bar.
-        if (showFloatingHeaderTitle) {
-            val floatingCenterY = lerp(startHeroCenterY, endHeroCenterY, headerCollapseProgress)
-            val floatingTopY = floatingCenterY - actualHeroHeightPx / 2f
-            val floatingScale = lerp(1f, headerTitleFitScale, headerCollapseProgress)
-            Box(
-                contentAlignment = Alignment.TopCenter,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp)
-                    .graphicsLayer {
-                        translationY = floatingTopY
-                        scaleX = floatingScale
-                        scaleY = floatingScale
-                    },
-            ) {
-                Text(
-                    text = currentManga.title,
-                    style = heroTitleStyle,
-                    textAlign = TextAlign.Center,
-                    color = DetailText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        // Keep the docked hero title mounted with draw-phase alpha so crossing the toolbar edge never stutters.
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+                .graphicsLayer {
+                    val p = headerCollapseState.value
+                    if (p <= 0f) {
+                        alpha = 0f
+                    } else {
+                        alpha = 1f
+                        val yEase = 1f - (1f - p) * (1f - p)
+                        val scaleEase = p * p * (3f - 2f * p)
+                        val floatingCenterY = lerp(startHeroCenterY, endHeroCenterY, yEase)
+                        translationY = floatingCenterY - actualHeroHeightPx / 2f
+                        val scale = lerp(1f, headerTitleFitScale, scaleEase)
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                },
+        ) {
+            Text(
+                text = currentManga.title,
+                style = heroTitleStyle,
+                textAlign = TextAlign.Center,
+                color = DetailText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         if (snackbarHostState != null) {
@@ -1762,7 +1782,7 @@ fun MangaInfoDialog(
 @Composable
 fun DetailTopBar(
     categoryHeading: String,
-    collapseProgress: Float,
+    categoryCollapseProgress: () -> Float,
     onBack: () -> Unit,
     onMenuClick: () -> Unit,
     onTitleClick: () -> Unit,
@@ -1825,8 +1845,13 @@ fun DetailTopBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.graphicsLayer {
-                        translationY = -slotHeightPx * collapseProgress
-                        alpha = (1f - collapseProgress * 1.4f).coerceIn(0f, 1f)
+                        val p = categoryCollapseProgress()
+                        val ease = p * p * (3f - 2f * p)
+                        translationY = -slotHeightPx * 0.85f * ease
+                        val scale = lerp(1f, 0.92f, ease)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = (1f - ease * 1.15f).coerceIn(0f, 1f)
                     },
                 )
             }
