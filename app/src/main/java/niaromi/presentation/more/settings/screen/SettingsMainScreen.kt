@@ -328,13 +328,6 @@ data object SettingsMainScreen : NavKey {
                                 tint = SettingsMutedText,
                                 modifier = Modifier.size(18.dp),
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Search settings...",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = SettingsMutedText,
-                                modifier = Modifier.weight(1f),
-                            )
                         }
                     }
                 }

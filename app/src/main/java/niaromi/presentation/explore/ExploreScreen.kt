@@ -302,7 +302,7 @@ fun ExploreScreen(
                     query = state.searchQuery,
                     onQueryChange = onSearchQueryChange,
                     onSearch = { onSearchExtensions(query) },
-                    placeholder = "Search installed extensions",
+                    placeholder = "",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }

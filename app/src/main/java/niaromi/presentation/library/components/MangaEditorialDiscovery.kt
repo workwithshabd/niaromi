@@ -269,6 +269,7 @@ fun MangaEditorialDiscovery(
                     query = searchQuery.orEmpty(),
                     onQueryChange = onSearchQueryChange,
                     onFilterClick = onFilterClick,
+                    placeholder = "",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }
@@ -310,7 +311,7 @@ fun EditorialSearchBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (query.isEmpty()) {
+                if (query.isEmpty() && placeholder.isNotEmpty()) {
                     Text(
                         text = placeholder,
                         style = TextStyle(
