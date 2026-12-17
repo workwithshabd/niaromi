@@ -98,6 +98,7 @@ import niaromi.presentation.core.util.isTabletUi
 import niaromi.presentation.library.components.SearchHeaderHeight
 import niaromi.presentation.library.components.searchBackdrop
 import niaromi.presentation.more.settings.screen.about.getVersionName
+import niaromi.presentation.more.settings.widget.LibraryUpdateProgressWidget
 import niaromi.ui.home.TopLevelRoute
 import tachiyomi.i18n.MR
 
@@ -216,8 +217,14 @@ data object SettingsMainScreen : NavKey {
                             SettingsGroupHeading("Quick controls & tools")
                         }
 
-                        item(key = "quick_downloaded_only") {
+                        item(key = "quick_library_update_progress") {
                             SettingsGroupRow(first = true, last = false) {
+                                LibraryUpdateProgressWidget()
+                            }
+                        }
+
+                        item(key = "quick_downloaded_only") {
+                            SettingsGroupRow(first = false, last = false) {
                                 QuickToggleRow(
                                     title = "Downloaded only",
                                     subtitle = "Only show titles that are saved locally on device",

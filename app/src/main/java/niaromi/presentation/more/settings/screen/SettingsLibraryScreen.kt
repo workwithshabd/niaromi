@@ -34,6 +34,7 @@ import niaromi.presentation.core.i18n.pluralStringResource
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.util.collectAsState
 import niaromi.presentation.more.settings.Preference
+import niaromi.presentation.more.settings.widget.LibraryUpdateProgressWidget
 import niaromi.presentation.more.settings.widget.TriStateListDialog
 import tachiyomi.i18n.MR
 
@@ -143,6 +144,10 @@ data object SettingsLibraryScreen : SearchableSettings {
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_library_update),
             preferenceItems = listOf(
+                Preference.PreferenceItem.CustomPreference(
+                    title = "Library update",
+                    content = { LibraryUpdateProgressWidget() },
+                ),
                 Preference.PreferenceItem.ListPreference(
                     preference = autoUpdateIntervalPref,
                     entries = mapOf(

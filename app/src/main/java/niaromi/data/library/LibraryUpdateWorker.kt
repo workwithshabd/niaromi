@@ -33,7 +33,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -128,6 +132,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
             }
         }
 
+        _progressState.value = ProgressState(isRunning = true, isPreparing = true)
         libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
 
         val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
@@ -135,6 +140,15 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         return withContext(Dispatchers.IO) {
             try {
                 addMangaToQueue(categoryId)
+                _progressState.update {
+                    it.copy(
+                        isPreparing = false,
+                        completed = 0,
+                        total = mangaToUpdate.size,
+                        newChaptersCount = 0,
+                        currentTitle = null,
+                    )
+                }
                 updateChapterList()
                 Result.success()
             } catch (e: Exception) {
@@ -147,6 +161,13 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 }
             } finally {
                 notifier.cancelProgressNotification()
+                _progressState.update {
+                    it.copy(
+                        isRunning = false,
+                        isPreparing = false,
+                        currentTitle = null,
+                    )
+                }
             }
         }
     }
@@ -320,15 +341,19 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
                                 // Don't continue to update if manga is not in library
                                 if (getManga.await(manga.id)?.favorite != true) {
+                                    _progressState.update { it.copy(completed = it.completed + 1) }
                                     return@forEach
                                 }
 
+                                _progressState.update { it.copy(currentTitle = manga.title) }
+                                var addedChapters = 0
                                 try {
                                     val newChapters = updateManga(manga, fetchWindow)
                                         .sortedByDescending { it.sourceOrder }
                                     checkedUpdates.add(manga.id to Clock.System.now().toEpochMilliseconds())
 
                                     if (newChapters.isNotEmpty()) {
+                                        addedChapters = newChapters.size
                                         val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
 
                                         if (chaptersToDownload.isNotEmpty()) {
@@ -356,6 +381,13 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                                         else -> e.message
                                     }
                                     failedUpdates.add(manga to errorMessage)
+                                } finally {
+                                    _progressState.update {
+                                        it.copy(
+                                            completed = it.completed + 1,
+                                            newChaptersCount = it.newChaptersCount + addedChapters,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -452,10 +484,22 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         return File("")
     }
 
+    data class ProgressState(
+        val isRunning: Boolean = false,
+        val isPreparing: Boolean = false,
+        val completed: Int = 0,
+        val total: Int = 0,
+        val newChaptersCount: Int = 0,
+        val currentTitle: String? = null,
+    )
+
     companion object {
         internal const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
+
+        private val _progressState = MutableStateFlow(ProgressState())
+        val progressState: StateFlow<ProgressState> = _progressState.asStateFlow()
 
         private const val ERROR_LOG_HELP_URL = "https://github.com/workwithshabd/niaromi"
 
