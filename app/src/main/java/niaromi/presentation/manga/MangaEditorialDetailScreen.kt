@@ -46,6 +46,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -180,7 +183,8 @@ fun MangaEditorialDetailScreen(
     onMultiDeleteClicked: ((List<Chapter>) -> Unit)? = null,
     onTagSearch: ((String) -> Unit)? = null,
     onCoverClicked: (() -> Unit)? = null,
-    onRefresh: () -> Unit = {},
+    onRefresh: (Long) -> Unit = {},
+    snackbarHostState: SnackbarHostState? = null,
     onMigrateChapter: ((Chapter, Long, String, String, String, String?) -> Unit)? = null,
     searchChapterInOtherSources: (suspend (Manga, Chapter) -> List<MangaViewModel.ChapterMigrationCandidate>)? = null,
     onSelectManga: (Long) -> Unit = {},
@@ -308,7 +312,8 @@ fun MangaEditorialDetailScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || titleY <= toolbarBottom }
     }
     val refreshState = rememberSpringRefreshState()
-    val pull = rememberRefreshPull(refreshState, state.isRefreshingData)
+    val pull = rememberRefreshPull(refreshState)
+    val currentMangaId by rememberUpdatedState(currentManga.id)
 
     val prefetched = remember { mutableStateMapOf<Long, List<Chapter>>() }
     val prefetchCenter = pagerState.targetPage
@@ -493,412 +498,424 @@ fun MangaEditorialDetailScreen(
                 },
             )
 
-            PullRefresh(
-                refreshing = state.isRefreshingData,
-                state = refreshState,
-                enabled = true,
-                onRefresh = onRefresh,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .weight(1f),
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().refreshStretch(pull),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                PullRefresh(
+                    refreshing = false,
+                    state = refreshState,
+                    enabled = true,
+                    onRefresh = { onRefresh(currentMangaId) },
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().refreshStretch(pull),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Spacer(modifier = Modifier.height(12.dp))
 
-                            HorizontalPager(
-                                state = pagerState,
-                                userScrollEnabled = !fromSearch && carouselMangaList.size > 1,
-                                beyondViewportPageCount = 0,
-                                key = { page -> carouselMangaList.getOrNull(page)?.id ?: page.toLong() },
-                                contentPadding = PaddingValues(horizontal = 72.dp),
-                                pageSpacing = 16.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(310.dp),
-                            ) { page ->
-                                val mangaItem = carouselMangaList.getOrNull(page) ?: return@HorizontalPager
-
-                                Box(
+                                HorizontalPager(
+                                    state = pagerState,
+                                    userScrollEnabled = !fromSearch && carouselMangaList.size > 1,
+                                    beyondViewportPageCount = 0,
+                                    key = { page -> carouselMangaList.getOrNull(page)?.id ?: page.toLong() },
+                                    contentPadding = PaddingValues(horizontal = 72.dp),
+                                    pageSpacing = 16.dp,
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            val pageOffset =
-                                                (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                            val fraction = (1f - pageOffset.absoluteValue.coerceIn(0f, 1f))
-                                            val animatedScale = 0.86f + (fraction * 0.14f)
-                                            val animatedAlpha = 0.45f + (fraction * 0.55f)
-                                            scaleX = animatedScale
-                                            scaleY = animatedScale
-                                            alpha = animatedAlpha
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
+                                        .fillMaxWidth()
+                                        .height(310.dp),
+                                ) { page ->
+                                    val mangaItem = carouselMangaList.getOrNull(page) ?: return@HorizontalPager
+
                                     Box(
                                         modifier = Modifier
-                                            .width(200.dp)
-                                            .height(295.dp)
-                                            .shadow(
-                                                elevation = 8.dp,
-                                                shape = RoundedCornerShape(8.dp),
-                                                ambientColor = Color(0x30000000),
-                                                spotColor = Color(0x40000000),
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val offset = pagerState.currentPageOffsetFraction
+                                                val pageOffset = (pagerState.currentPage - page) + offset
+                                                val fraction = (1f - pageOffset.absoluteValue.coerceIn(0f, 1f))
+                                                val animatedScale = 0.86f + (fraction * 0.14f)
+                                                val animatedAlpha = 0.45f + (fraction * 0.55f)
+                                                scaleX = animatedScale
+                                                scaleY = animatedScale
+                                                alpha = animatedAlpha
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(200.dp)
+                                                .height(295.dp)
+                                                .shadow(
+                                                    elevation = 8.dp,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    ambientColor = Color(0x30000000),
+                                                    spotColor = Color(0x40000000),
+                                                )
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                                .clickable {
+                                                    if (pagerState.currentPage != page) {
+                                                        coroutineScope.launch {
+                                                            pagerState.animateScrollToPage(page)
+                                                        }
+                                                    }
+                                                },
+                                        ) {
+                                            val coverManga = currentManga.takeIf { it.id == mangaItem.id } ?: mangaItem
+                                            MangaCover.Book(
+                                                data = coverManga.asMangaCover(),
+                                                modifier = Modifier.fillMaxSize(),
                                             )
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                            .clickable {
-                                                if (pagerState.currentPage != page) {
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(20.dp))
+
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 32.dp),
+                                ) {
+                                    Text(
+                                        text = currentManga.title,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        color = DetailText,
+                                        minLines = 2,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .onGloballyPositioned { titleY = it.positionInRoot().y }
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = scrollToChapters,
+                                            ),
+                                    )
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = currentManga.author?.ifBlank { null }
+                                            ?: currentManga.artist?.ifBlank { null }.orEmpty(),
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.SansSerif,
+                                            fontSize = 13.sp,
+                                            color = DetailMuted,
+                                            textAlign = TextAlign.Center,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(18.dp))
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (currentManga.favorite) {
+                                        // Once in library: strictly 2 options (Continue & Download)
+                                        Surface(
+                                            onClick = onReadButtonClick,
+                                            shape = CircleShape,
+                                            color = ButtonPrimary,
+                                            shadowElevation = 3.dp,
+                                            modifier = Modifier
+                                                .padding(vertical = 4.dp)
+                                                .height(44.dp),
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 22.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Continue",
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 13.sp,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            onClick = {
+                                                if (currentManga.id == state.manga.id) {
+                                                    if (onDownloadActionClicked != null) {
+                                                        onDownloadActionClicked(DownloadAction.ALL_CHAPTERS)
+                                                    } else if (onDownloadChapter != null) {
+                                                        val items = state.processedChapters.filter { !it.isDownloaded }
+                                                        if (items.isNotEmpty()) {
+                                                            onDownloadChapter(items, ChapterDownloadAction.START)
+                                                        }
+                                                    }
+                                                } else {
                                                     coroutineScope.launch {
-                                                        pagerState.animateScrollToPage(page)
+                                                        context.appGraph.downloadManager.downloadChapters(
+                                                            currentManga,
+                                                            prefetched[currentManga.id]
+                                                                ?: graph.getChaptersByMangaId.await(currentManga.id),
+                                                        )
                                                     }
                                                 }
                                             },
-                                    ) {
-                                        val coverManga = currentManga.takeIf { it.id == mangaItem.id } ?: mangaItem
-                                        MangaCover.Book(
-                                            data = coverManga.asMangaCover(),
-                                            modifier = Modifier.fillMaxSize(),
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            shadowElevation = 2.dp,
+                                            modifier = Modifier
+                                                .padding(vertical = 4.dp)
+                                                .height(44.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = MaterialSymbols.Rounded.Download,
+                                                    contentDescription = "Download All Chapters",
+                                                    tint = DetailText,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "Download",
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontSize = 13.sp,
+                                                        color = DetailText,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        // Not in library: Read Now / Continue, Add to Library (no download button)
+                                        Surface(
+                                            onClick = onReadButtonClick,
+                                            shape = CircleShape,
+                                            color = ButtonPrimary,
+                                            shadowElevation = 3.dp,
+                                            modifier = Modifier
+                                                .padding(vertical = 4.dp)
+                                                .height(44.dp),
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 18.dp),
+                                            ) {
+                                                Text(
+                                                    text = if (hasReadAny) "Continue" else "Read Now",
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontSize = 13.sp,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            onClick = onAddToLibraryClicked,
+                                            shape = CircleShape,
+                                            color = ButtonPrimary,
+                                            shadowElevation = 2.dp,
+                                            modifier = Modifier
+                                                .padding(vertical = 4.dp)
+                                                .height(44.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = MaterialSymbols.Rounded.BookmarkAdd,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "Add to Library",
+                                                    style = TextStyle(
+                                                        fontFamily = FontFamily.SansSerif,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontSize = 13.sp,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(24.dp))
+                            }
+                        }
+
+                        item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Chapters ($chapterCount)",
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.SansSerif,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                            color = DetailText,
+                                        ),
+                                    )
+                                    if (readCount > 0L) {
+                                        Text(
+                                            text = "$readCount / $chapterCount read",
+                                            style = TextStyle(
+                                                fontFamily = FontFamily.SansSerif,
+                                                fontSize = 12.sp,
+                                                color = DetailMuted,
+                                            ),
                                         )
                                     }
                                 }
-                            }
 
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 32.dp),
-                            ) {
-                                Text(
-                                    text = currentManga.title,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
-                                    color = DetailText,
-                                    minLines = 2,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .onGloballyPositioned { titleY = it.positionInRoot().y }
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = scrollToChapters,
-                                        ),
-                                )
-
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = currentManga.author?.ifBlank { null }
-                                        ?: currentManga.artist?.ifBlank { null }.orEmpty(),
-                                    style = TextStyle(
-                                        fontFamily = FontFamily.SansSerif,
-                                        fontSize = 13.sp,
-                                        color = DetailMuted,
-                                        textAlign = TextAlign.Center,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(vertical = 4.dp),
                                 )
                             }
-
-                            Spacer(modifier = Modifier.height(18.dp))
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (currentManga.favorite) {
-                                    // Once in library: strictly 2 options (Continue & Download)
-                                    Surface(
-                                        onClick = onReadButtonClick,
-                                        shape = CircleShape,
-                                        color = ButtonPrimary,
-                                        shadowElevation = 3.dp,
-                                        modifier = Modifier
-                                            .padding(vertical = 4.dp)
-                                            .height(44.dp),
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 22.dp),
-                                        ) {
-                                            Text(
-                                                text = "Continue",
-                                                style = TextStyle(
-                                                    fontFamily = FontFamily.SansSerif,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 13.sp,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                ),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        onClick = {
-                                            if (currentManga.id == state.manga.id) {
-                                                if (onDownloadActionClicked != null) {
-                                                    onDownloadActionClicked(DownloadAction.ALL_CHAPTERS)
-                                                } else if (onDownloadChapter != null) {
-                                                    val items = state.processedChapters.filter { !it.isDownloaded }
-                                                    if (items.isNotEmpty()) {
-                                                        onDownloadChapter(items, ChapterDownloadAction.START)
-                                                    }
-                                                }
-                                            } else {
-                                                coroutineScope.launch {
-                                                    context.appGraph.downloadManager.downloadChapters(
-                                                        currentManga,
-                                                        prefetched[currentManga.id]
-                                                            ?: graph.getChaptersByMangaId.await(currentManga.id),
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                        shadowElevation = 2.dp,
-                                        modifier = Modifier
-                                            .padding(vertical = 4.dp)
-                                            .height(44.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                            modifier = Modifier.padding(horizontal = 16.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = MaterialSymbols.Rounded.Download,
-                                                contentDescription = "Download All Chapters",
-                                                tint = DetailText,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "Download",
-                                                style = TextStyle(
-                                                    fontFamily = FontFamily.SansSerif,
-                                                    fontWeight = FontWeight.Medium,
-                                                    fontSize = 13.sp,
-                                                    color = DetailText,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    // Not in library: Read Now / Continue, Add to Library (no download button)
-                                    Surface(
-                                        onClick = onReadButtonClick,
-                                        shape = CircleShape,
-                                        color = ButtonPrimary,
-                                        shadowElevation = 3.dp,
-                                        modifier = Modifier
-                                            .padding(vertical = 4.dp)
-                                            .height(44.dp),
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 18.dp),
-                                        ) {
-                                            Text(
-                                                text = if (hasReadAny) "Continue" else "Read Now",
-                                                style = TextStyle(
-                                                    fontFamily = FontFamily.SansSerif,
-                                                    fontWeight = FontWeight.Medium,
-                                                    fontSize = 13.sp,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                ),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        onClick = onAddToLibraryClicked,
-                                        shape = CircleShape,
-                                        color = ButtonPrimary,
-                                        shadowElevation = 2.dp,
-                                        modifier = Modifier
-                                            .padding(vertical = 4.dp)
-                                            .height(44.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                            modifier = Modifier.padding(horizontal = 14.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = MaterialSymbols.Rounded.BookmarkAdd,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "Add to Library",
-                                                style = TextStyle(
-                                                    fontFamily = FontFamily.SansSerif,
-                                                    fontWeight = FontWeight.Medium,
-                                                    fontSize = 13.sp,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
                         }
-                    }
 
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "Chapters ($chapterCount)",
-                                    style = TextStyle(
-                                        fontFamily = FontFamily.SansSerif,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        color = DetailText,
-                                    ),
-                                )
-                                if (readCount > 0L) {
+                        if (chaptersReady && activeChapters.isEmpty()) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(36.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Text(
-                                        text = "$readCount / $chapterCount read",
+                                        text = "No chapters available",
                                         style = TextStyle(
                                             fontFamily = FontFamily.SansSerif,
-                                            fontSize = 12.sp,
+                                            fontSize = 14.sp,
                                             color = DetailMuted,
                                         ),
                                     )
                                 }
                             }
-
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                thickness = 0.5.dp,
-                                modifier = Modifier.padding(vertical = 4.dp),
-                            )
-                        }
-                    }
-
-                    if (chaptersReady && activeChapters.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(36.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "No chapters available",
-                                    style = TextStyle(
-                                        fontFamily = FontFamily.SansSerif,
-                                        fontSize = 14.sp,
-                                        color = DetailMuted,
-                                    ),
-                                )
-                            }
-                        }
-                    } else {
-                        items(
-                            items = activeChapters,
-                            key = { it.id },
-                        ) { chapter ->
-                            val original = chapterItems[chapter.id]
-                            val queued = downloads[chapter.id]?.statusFlow?.collectAsStateWithLifecycle()?.value
-                            val status = queued ?: original?.downloadState ?: if (chapter.id in savedIds) {
-                                ChapterDownload.State.DOWNLOADED
-                            } else {
-                                ChapterDownload.State.NOT_DOWNLOADED
-                            }
-                            val chapterItem = ChapterList.Item(chapter, status)
-                            val isDownloaded = status == ChapterDownload.State.DOWNLOADED
-                            missingBefore[chapter.id]?.let { MissingChapterCountListItem(count = it) }
-                            ChapterSwipeActions(
-                                chapter.read,
-                                chapter.bookmark,
-                                status,
-                                chapterSwipeStartAction,
-                                chapterSwipeEndAction,
-                                { action ->
-                                    val download = action == LibraryPreferences.ChapterSwipeAction.Download
-                                    if (!download || !currentManga.isLocal()) {
-                                        onChapterSwipe(chapterItem, action)
-                                    }
-                                },
-                            ) {
-                                MangaEditorialChapterRow(
-                                    chapter = chapter,
-                                    onClick = {
-                                        if (chapter.id > 0) {
-                                            onChapterClicked(chapter)
-                                        } else {
-                                            onSelectManga(currentManga.id)
+                        } else {
+                            items(
+                                items = activeChapters,
+                                key = { it.id },
+                            ) { chapter ->
+                                val original = chapterItems[chapter.id]
+                                val queued = downloads[chapter.id]?.statusFlow?.collectAsStateWithLifecycle()?.value
+                                val status = queued ?: original?.downloadState ?: if (chapter.id in savedIds) {
+                                    ChapterDownload.State.DOWNLOADED
+                                } else {
+                                    ChapterDownload.State.NOT_DOWNLOADED
+                                }
+                                val chapterItem = ChapterList.Item(chapter, status)
+                                val isDownloaded = status == ChapterDownload.State.DOWNLOADED
+                                missingBefore[chapter.id]?.let { MissingChapterCountListItem(count = it) }
+                                ChapterSwipeActions(
+                                    chapter.read,
+                                    chapter.bookmark,
+                                    status,
+                                    chapterSwipeStartAction,
+                                    chapterSwipeEndAction,
+                                    { action ->
+                                        val download = action == LibraryPreferences.ChapterSwipeAction.Download
+                                        if (!download || !currentManga.isLocal()) {
+                                            onChapterSwipe(chapterItem, action)
                                         }
                                     },
-                                    onLongClick = {
-                                        selectedChapterForMenu = chapter
-                                    },
-                                    showDownloadButton = showChapterDownloadButtons && !currentManga.isLocal(),
-                                    download = downloads[chapter.id],
-                                    isDownloaded = isDownloaded,
-                                    onDownloadClick = {
-                                        if (original != null && onDownloadChapter != null) {
-                                            onDownloadChapter(listOf(chapterItem), ChapterDownloadAction.START)
-                                        } else {
-                                            coroutineScope.launch {
-                                                context.appGraph.downloadManager.downloadChapters(
-                                                    currentManga,
-                                                    listOf(chapter),
-                                                )
+                                ) {
+                                    MangaEditorialChapterRow(
+                                        chapter = chapter,
+                                        onClick = {
+                                            if (chapter.id > 0) {
+                                                onChapterClicked(chapter)
+                                            } else {
+                                                onSelectManga(currentManga.id)
                                             }
-                                        }
-                                    },
-                                    onDeleteClick = {
-                                        onMultiDeleteClicked?.invoke(listOf(chapter))
-                                    },
+                                        },
+                                        onLongClick = {
+                                            selectedChapterForMenu = chapter
+                                        },
+                                        showDownloadButton = showChapterDownloadButtons && !currentManga.isLocal(),
+                                        download = downloads[chapter.id],
+                                        isDownloaded = isDownloaded,
+                                        onDownloadClick = {
+                                            if (original != null && onDownloadChapter != null) {
+                                                onDownloadChapter(listOf(chapterItem), ChapterDownloadAction.START)
+                                            } else {
+                                                coroutineScope.launch {
+                                                    context.appGraph.downloadManager.downloadChapters(
+                                                        currentManga,
+                                                        listOf(chapter),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onDeleteClick = {
+                                            onMultiDeleteClicked?.invoke(listOf(chapter))
+                                        },
+                                    )
+                                }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    thickness = 0.5.dp,
                                 )
                             }
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                thickness = 0.5.dp,
+                        }
+
+                        item {
+                            Spacer(
+                                modifier = Modifier
+                                    .navigationBarsPadding()
+                                    .height(36.dp),
                             )
                         }
                     }
-
-                    item {
-                        Spacer(
-                            modifier = Modifier
-                                .navigationBarsPadding()
-                                .height(36.dp),
-                        )
-                    }
+                }
+                if (state.isRefreshingData) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(2.dp),
+                    )
                 }
             }
         }
@@ -1001,6 +1018,15 @@ fun MangaEditorialDetailScreen(
                     manga = currentManga,
                 )
             }
+        }
+
+        if (snackbarHostState != null) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
         }
     }
 }

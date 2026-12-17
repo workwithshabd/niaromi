@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -210,6 +211,7 @@ class MangaViewModel(
     private val dialog = MutableStateFlow<Dialog?>(null)
 
     private val isRefreshingData = MutableStateFlow(false)
+    private var refreshJob: Job? = null
 
     private val downloadStates = MutableStateFlow(emptyMap<Long, Download.State>())
 
@@ -349,20 +351,32 @@ class MangaViewModel(
 
             // Fetch info-chapters when needed
             if (needRefreshInfo || needRefreshChapter) {
-                isRefreshingData.value = true
-                fetchAllFromSource(
-                    manga = manga,
-                    manualFetch = false,
-                    fetchDetails = needRefreshInfo,
-                    fetchChapters = needRefreshChapter,
-                )
-                isRefreshingData.value = false
+                refreshJob?.cancel()
+                lateinit var job: Job
+                job = viewModelScope.launch {
+                    isRefreshingData.value = true
+                    try {
+                        fetchAllFromSource(
+                            manga = manga,
+                            manualFetch = false,
+                            fetchDetails = needRefreshInfo,
+                            fetchChapters = needRefreshChapter,
+                        )
+                    } finally {
+                        if (refreshJob === job) {
+                            isRefreshingData.value = false
+                        }
+                    }
+                }
+                refreshJob = job
             }
         }
     }
 
     fun fetchAllFromSource(targetMangaId: Long = mangaId, manualFetch: Boolean = true) {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        lateinit var job: Job
+        job = viewModelScope.launch {
             isRefreshingData.value = true
             try {
                 val manga = getMangaAndChapters.awaitManga(targetMangaId)
@@ -373,9 +387,12 @@ class MangaViewModel(
                     fetchChapters = true,
                 )
             } finally {
-                isRefreshingData.value = false
+                if (refreshJob === job) {
+                    isRefreshingData.value = false
+                }
             }
         }
+        refreshJob = job
     }
 
     data class ChapterMigrationCandidate(

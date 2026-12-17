@@ -163,7 +163,8 @@ fun MangaScreen(
         },
         onTagSearch = { performGenreSearch(navigator, resultEventBus, it, viewModel.source!!) },
         onFilterButtonClicked = viewModel::showSettingsDialog,
-        onRefresh = viewModel::fetchAllFromSource,
+        onRefresh = { viewModel.fetchAllFromSource() },
+        onRefreshManga = { targetMangaId -> viewModel.fetchAllFromSource(targetMangaId) },
         onContinueReading = {
             scope.launch {
                 val chapter = withContext(Dispatchers.IO) {

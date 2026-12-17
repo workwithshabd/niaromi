@@ -97,6 +97,7 @@ fun MangaScreen(
 
     onFilterButtonClicked: () -> Unit,
     onRefresh: () -> Unit,
+    onRefreshManga: (Long) -> Unit = { onRefresh() },
     onContinueReading: () -> Unit,
     onSearch: (query: String, global: Boolean) -> Unit,
 
@@ -166,7 +167,8 @@ fun MangaScreen(
             onMultiDeleteClicked = onMultiDeleteClicked,
             onTagSearch = onTagSearch,
             onCoverClicked = onCoverClicked,
-            onRefresh = onRefresh,
+            onRefresh = onRefreshManga,
+            snackbarHostState = snackbarHostState,
             onMigrateChapter = onMigrateChapter,
             searchChapterInOtherSources = searchChapterInOtherSources,
             onSelectManga = { newMangaId ->
@@ -243,6 +245,7 @@ private fun MangaScreenLargeImpl(
 
     onFilterButtonClicked: () -> Unit,
     onRefresh: () -> Unit,
+    onRefreshManga: (Long) -> Unit = { onRefresh() },
     onContinueReading: () -> Unit,
     onSearch: (query: String, global: Boolean) -> Unit,
 
