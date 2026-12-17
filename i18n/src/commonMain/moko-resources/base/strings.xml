@@ -21,6 +21,8 @@
     <string name="scanlator">Scanlator</string>
 
     <!-- Screen titles -->
+    <string name="label_home">Home</string>
+    <string name="label_explore">Explore</string>
     <string name="label_more">More</string>
     <string name="label_settings">Settings</string>
     <string name="label_download_queue">Download queue</string>

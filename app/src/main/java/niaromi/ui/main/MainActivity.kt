@@ -693,7 +693,10 @@ class MainActivity : BaseActivity() {
         }
 
         val tabToOpen = when (intent.action) {
-            Constants.SHORTCUT_LIBRARY -> TabEvent.Library()
+            Constants.SHORTCUT_LIBRARY -> {
+                navigator.popToRoot()
+                TabEvent.Library()
+            }
             Constants.SHORTCUT_MANGA -> {
                 val idToOpen = intent.extras?.getLong(Constants.MANGA_EXTRA) ?: return false
                 navigator.popToRoot()
@@ -716,6 +719,10 @@ class MainActivity : BaseActivity() {
             Constants.SHORTCUT_DOWNLOADS -> {
                 navigator.popToRoot()
                 TabEvent.More(toDownloads = true)
+            }
+            Constants.SHORTCUT_SETTINGS -> {
+                navigator.popToRoot()
+                TabEvent.More(toDownloads = false)
             }
             Intent.ACTION_APPLICATION_PREFERENCES -> {
                 navigator.popToRoot()
