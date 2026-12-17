@@ -122,14 +122,17 @@ private val SettingsDividerColor: Color
 data object SettingsMainScreen : NavKey {
 
     @Composable
-    fun Content(navigateUp: (() -> Unit)? = null) {
+    fun Content(
+        navigateUp: (() -> Unit)? = null,
+        isTabRoot: Boolean = false,
+    ) {
         val navigator = LocalNavigator.current
         val twoPane = isTabletUi()
         val containerColor = SettingsBg
         val topBarState = rememberTopAppBarState()
 
-        val canNavigateUp = navigateUp != null || (!twoPane && navigator.routes.size > 1)
-        val onBack = navigateUp ?: if (!twoPane && navigator.routes.size > 1) {
+        val canNavigateUp = navigateUp != null || (!isTabRoot && !twoPane && navigator.routes.size > 1)
+        val onBack = navigateUp ?: if (canNavigateUp) {
             {
                 navigator.popTo { it == SettingsMainScreen }
                 navigator.pop()

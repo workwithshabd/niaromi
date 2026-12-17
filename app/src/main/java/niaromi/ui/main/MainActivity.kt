@@ -154,7 +154,6 @@ import niaromi.util.system.isNavigationBarNeedsScrim
 import niaromi.util.system.toast
 import niaromi.util.system.updaterEnabled
 import niaromi.util.view.setComposeContent
-import soup.compose.material.motion.animation.rememberSlideDistance
 import tachiyomi.i18n.MR
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -324,19 +323,18 @@ class MainActivity : BaseActivity() {
                 ) { contentPadding ->
                     // Consume insets already used by app state banners
                     Box {
-                        val slideDistance = rememberSlideDistance()
                         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                         NavigatorDisplay(
                             navigator = navigator,
                             sceneStrategies = listOf(twoPaneStrategy, overlaySheetSceneStrategy),
                             transitionSpec = {
-                                screenSlideTransition(forward = true, slideDistance = slideDistance, isRtl = isRtl)
+                                screenSlideTransition(forward = true, isRtl = isRtl)
                             },
                             popTransitionSpec = {
-                                screenSlideTransition(forward = false, slideDistance = slideDistance, isRtl = isRtl)
+                                screenSlideTransition(forward = false, isRtl = isRtl)
                             },
                             predictivePopTransitionSpec = {
-                                screenSlideTransition(forward = false, slideDistance = slideDistance, isRtl = isRtl)
+                                screenSlideTransition(forward = false, isRtl = isRtl)
                             },
                             entryDecorators = listOf(
                                 rememberSaveableStateHolderNavEntryDecorator(),

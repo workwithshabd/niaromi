@@ -159,7 +159,7 @@ fun HomeScreen() {
 
                     entry<TopLevelRoute.More> {
                         tabStateHolder.SaveableStateProvider("settings") {
-                            niaromi.presentation.more.settings.screen.SettingsMainScreen.Content()
+                            niaromi.presentation.more.settings.screen.SettingsMainScreen.Content(isTabRoot = true)
                         }
                     }
                 },
