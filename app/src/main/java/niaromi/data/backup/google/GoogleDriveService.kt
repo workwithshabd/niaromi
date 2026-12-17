@@ -38,7 +38,7 @@ class GoogleDriveService(
 
         val url = "https://www.googleapis.com/drive/v3/files" +
             "?spaces=appDataFolder,drive" +
-            "&q=name+contains+'tachibk'+and+trashed=false" +
+            "&q=(name+contains+'niaromi'+or+name+contains+'tachibk')+and+trashed=false" +
             "&fields=files(id,name,size,modifiedTime)" +
             "&orderBy=modifiedTime+desc"
 

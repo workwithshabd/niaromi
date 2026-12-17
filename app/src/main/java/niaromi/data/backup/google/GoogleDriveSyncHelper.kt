@@ -64,7 +64,7 @@ class GoogleDriveSyncHelper(
         }
         val cleanName = fileName.filter {
             it.isLetterOrDigit() || it == '.' || it == '_' || it == '-'
-        }.ifBlank { "backup.tachibk" }
+        }.ifBlank { "backup.niaromi" }
         val destFile = File(backupsDir, "drive_${fileId.take(10)}_${System.currentTimeMillis()}_$cleanName")
         googleDriveService.downloadBackup(fileId, destFile)
     }

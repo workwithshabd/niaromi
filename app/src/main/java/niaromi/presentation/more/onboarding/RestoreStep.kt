@@ -165,7 +165,7 @@ internal class RestoreStep(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Restore from a .tachibk backup file on device",
+                                text = "Restore from a .niaromi backup file on device",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

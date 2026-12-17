@@ -94,6 +94,13 @@
 
                 See https://stackoverflow.com/a/31028507
                 -->
+                <data android:pathPattern=".*\\.niaromi" />
+                <data android:pathPattern=".*\\..*\\.niaromi" />
+                <data android:pathPattern=".*\\..*\\..*\\.niaromi" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.niaromi" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.niaromi" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.niaromi" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.niaromi" />
                 <data android:pathPattern=".*\\.tachibk" />
                 <data android:pathPattern=".*\\..*\\.tachibk" />
                 <data android:pathPattern=".*\\..*\\..*\\.tachibk" />

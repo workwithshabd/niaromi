@@ -744,9 +744,15 @@ class MainActivity : BaseActivity() {
             Intent.ACTION_VIEW -> {
                 val dataUri = intent.data
                 val dataStr = dataUri?.toString().orEmpty()
+                val fileName = dataUri?.let { UniFile.fromUri(applicationContext, it)?.name }.orEmpty()
                 val mimeType = intent.type.orEmpty()
                 // Handling opening of backup files
-                if (dataStr.endsWith(".tachibk")) {
+                if (
+                    dataStr.endsWith(".niaromi", ignoreCase = true) ||
+                    dataStr.endsWith(".tachibk", ignoreCase = true) ||
+                    fileName.endsWith(".niaromi", ignoreCase = true) ||
+                    fileName.endsWith(".tachibk", ignoreCase = true)
+                ) {
                     navigator.replaceAll(RestoreBackupRoute(dataStr))
                 }
                 // Handling opening/importing of EPUB files
