@@ -20,13 +20,17 @@ import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
@@ -71,13 +75,16 @@ import niaromi.util.system.setForegroundSafely
 import niaromi.util.system.workManager
 import tachiyomi.i18n.MR
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 @OptIn(ExperimentalAtomicApi::class)
@@ -128,10 +135,10 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
 
         val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
-        addMangaToQueue(categoryId)
 
         return withContext(Dispatchers.IO) {
             try {
+                addMangaToQueue(categoryId)
                 updateChapterList()
                 Result.success()
             } catch (e: Exception) {
@@ -166,10 +173,13 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
      * @param categoryId the ID of the category to update, or -1 if no category specified.
      */
     private suspend fun addMangaToQueue(categoryId: Long) {
+        val isManual = WORK_NAME_MANUAL in tags && !inputData.getBoolean(KEY_IS_INTERNAL_AUTO, false)
         val libraryManga = getLibraryManga.await()
 
         val listToUpdate = if (categoryId != -1L) {
             libraryManga.filter { categoryId in it.categories }
+        } else if (isManual) {
+            libraryManga
         } else {
             val includedCategories = libraryPreferences.updateCategories.get().map { it.toLong() }
             val excludedCategories = libraryPreferences.updateCategoriesExclude.get().map { it.toLong() }
@@ -179,6 +189,12 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 val excluded = it.categories.intersect(excludedCategories).isNotEmpty()
                 included && !excluded
             }
+        }
+
+        if (isManual) {
+            mangaToUpdate = listToUpdate.sortedBy { it.manga.title }
+            notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
+            return
         }
 
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions.get()
@@ -330,10 +346,12 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         if (failedUpdates.isNotEmpty()) {
             val errorFile = writeErrorFile(failedUpdates)
-            notifier.showUpdateErrorNotification(
-                failedUpdates.size,
-                errorFile.getUriCompat(context),
-            )
+            if (errorFile.path.isNotEmpty() && errorFile.exists()) {
+                notifier.showUpdateErrorNotification(
+                    failedUpdates.size,
+                    errorFile.getUriCompat(context),
+                )
+            }
         }
     }
 
@@ -351,15 +369,18 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
      */
     private suspend fun updateManga(manga: Manga, fetchWindow: ClosedRange<Instant>): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
+        val fetchDetails = libraryPreferences.autoUpdateMetadata.get()
 
-        val update = updateMangaFromRemote(
-            source = source,
-            manga = manga,
-            fetchDetails = libraryPreferences.autoUpdateMetadata.get(),
-            fetchChapters = true,
-            fetchWindow = fetchWindow,
-        )
-            .getOrThrow()
+        val update = retryLibraryUpdateRequest {
+            updateMangaFromRemote(
+                source = source,
+                manga = manga,
+                fetchDetails = fetchDetails,
+                fetchChapters = true,
+                fetchWindow = fetchWindow,
+            )
+                .getOrThrow()
+        }
 
         return if (update.manga.favorite) update.newChapters else emptyList()
     }
@@ -423,7 +444,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
     }
 
     companion object {
-        private const val TAG = "LibraryUpdate"
+        internal const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
 
@@ -435,6 +456,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
          * Key for category to update.
          */
         private const val KEY_CATEGORY = "category"
+        private const val KEY_IS_INTERNAL_AUTO = "is_internal_auto"
 
         fun setupTask(
             context: Context,
@@ -491,6 +513,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         suspend fun startNow(
             workManager: WorkManager,
             category: Category? = null,
+            isInternalAuto: Boolean = false,
         ): Boolean {
             if (workManager.isRunning(TAG)) {
                 // Already running either as a scheduled or manual job
@@ -499,13 +522,14 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
             val inputData = workDataOf(
                 KEY_CATEGORY to category?.id,
+                KEY_IS_INTERNAL_AUTO to isInternalAuto,
             )
             val request = OneTimeWorkRequestBuilder<LibraryUpdateWorker>()
                 .addTag(TAG)
                 .addTag(WORK_NAME_MANUAL)
                 .setInputData(inputData)
                 .build()
-            workManager.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
+            workManager.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.REPLACE, request)
 
             return true
         }
@@ -525,6 +549,30 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                         setupTask(context)
                     }
                 }
+        }
+    }
+}
+
+internal suspend fun <T> retryLibraryUpdateRequest(request: suspend () -> T): T {
+    var retries = 0
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        try {
+            return request()
+        } catch (e: Exception) {
+            val retryable = when (e) {
+                is NoChaptersException, is SourceNotInstalledException -> false
+                is IOException, is TimeoutException, is TimeoutCancellationException -> true
+                is HttpException -> e.code in listOf(408, 416, 429) || e.code in 500..599
+                else -> false
+            }
+            if (!retryable || retries == 3) {
+                if (e is TimeoutCancellationException) throw IOException(e.message, e)
+                throw e
+            }
+            currentCoroutineContext().ensureActive()
+            delay((2L shl retries).seconds)
+            retries++
         }
     }
 }
