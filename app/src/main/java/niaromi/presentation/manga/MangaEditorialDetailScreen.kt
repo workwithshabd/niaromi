@@ -1,9 +1,5 @@
 package niaromi.presentation.manga
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -56,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -67,21 +64,27 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
@@ -122,6 +125,7 @@ import niaromi.presentation.core.components.material.rememberSpringRefreshState
 import niaromi.presentation.core.screens.LoadingScreen
 import niaromi.presentation.core.util.collectAsState
 import niaromi.presentation.library.components.DiscoveryCategorySection
+import niaromi.presentation.library.components.LATEST_CHAPTERS_SECTION_ID
 import niaromi.presentation.library.components.NO_GENRE_SECTION_ID
 import niaromi.presentation.library.components.buildDiscoverySections
 import niaromi.presentation.library.components.sortDiscoveryTitles
@@ -206,10 +210,21 @@ fun MangaEditorialDetailScreen(
             return@produceState
         }
         if (latestTitleIds.isNotEmpty()) {
-            val library = withContext(Dispatchers.IO) {
-                (graph.getLibraryManga.cached ?: graph.getLibraryManga.await()).associateBy { it.id }
+            val (library, sections) = withContext(Dispatchers.IO) {
+                val allLibrary = graph.getLibraryManga.cached ?: graph.getLibraryManga.await()
+                val builtSections = buildDiscoverySections(
+                    graph.getCategories.await(),
+                    allLibrary,
+                    graph.libraryPreferences.discoverySort.get(),
+                ).filter { it.id != LATEST_CHAPTERS_SECTION_ID }
+                allLibrary.associateBy { it.id } to builtSections
             }
-            val ordered = latestTitleIds.mapNotNull { id -> library[id]?.let { CarouselPage(null, it) } }
+            val ordered = latestTitleIds.mapNotNull { id ->
+                library[id]?.let { manga ->
+                    val homeSection = sections.firstOrNull { section -> section.items.any { it.id == id } }
+                    CarouselPage(homeSection, manga)
+                }
+            }
             value = ordered.takeIf { titles -> titles.any { it.manga.id == initialManga.id } }
                 ?: listOf(CarouselPage(null, initialManga))
             return@produceState
@@ -301,16 +316,88 @@ fun MangaEditorialDetailScreen(
         else -> currentPageManga
     }
     val currentSection = currentPage?.section
-    val categoryHeading = (if (latestTitleIds.isNotEmpty()) categoryName else null)
-        ?: currentSection?.takeUnless { it.id < NO_GENRE_SECTION_ID }?.name
+    val fallbackCategory by produceState<String?>(null, currentManga.id, currentSection?.id) {
+        value = if (currentSection != null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                graph.getCategories.await(currentManga.id).firstOrNull { !it.isSystemCategory }?.name
+            }
+        }
+    }
+    val explicitCategory = categoryName?.takeUnless {
+        sectionId == LATEST_CHAPTERS_SECTION_ID || it.equals("Latest Chapters", ignoreCase = true)
+    }
+    val categoryHeading = currentSection?.takeUnless { it.id < NO_GENRE_SECTION_ID }?.name
+        ?: explicitCategory
+        ?: fallbackCategory
         ?: currentManga.primaryGenre?.replaceFirstChar { it.titlecase() }
         ?: currentManga.title
 
-    var titleY by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val heroTitleStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+    var rootTopY by remember { mutableFloatStateOf(0f) }
+    var rootWidthPx by remember { mutableIntStateOf(0) }
     var toolbarBottom by remember { mutableFloatStateOf(0f) }
-    val showingChapters by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || titleY <= toolbarBottom }
+    var headerSlotCenterY by remember { mutableFloatStateOf(0f) }
+    var headerSlotWidthPx by remember { mutableIntStateOf(0) }
+    var headerSlotHeightPx by remember(density) { mutableFloatStateOf(with(density) { 48.dp.toPx() }) }
+    var heroOffsetInItem0Px by remember(density) { mutableFloatStateOf(with(density) { 342.dp.toPx() }) }
+
+    val heroHorizontalPaddingPx = with(density) { 64.dp.roundToPx() }
+    val heroWidthPx = (rootWidthPx - heroHorizontalPaddingPx).coerceAtLeast(0)
+    val heroTextLayout = remember(currentManga.title, heroTitleStyle, heroWidthPx) {
+        if (heroWidthPx <= 0) {
+            null
+        } else {
+            textMeasurer.measure(
+                text = currentManga.title,
+                style = heroTitleStyle,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = heroWidthPx),
+            )
+        }
     }
+    val actualHeroHeightPx = heroTextLayout?.size?.height?.toFloat() ?: with(density) { 32.dp.toPx() }
+    val actualHeroInkWidthPx = heroTextLayout?.let { layout ->
+        (0 until layout.lineCount).maxOfOrNull { line ->
+            layout.getLineRight(line) - layout.getLineLeft(line)
+        }
+    } ?: heroWidthPx.toFloat()
+    val horizontalSafetyPx = with(density) { 8.dp.toPx() }
+    val verticalSafetyPx = with(density) { 6.dp.toPx() }
+    val headerTitleFitScale = if (headerSlotWidthPx > 0 && actualHeroHeightPx > 0f) {
+        val maxW = (headerSlotWidthPx - horizontalSafetyPx).coerceAtLeast(1f)
+        val maxH = (headerSlotHeightPx - verticalSafetyPx).coerceAtLeast(1f)
+        val scaleW = if (actualHeroInkWidthPx > maxW) maxW / actualHeroInkWidthPx else 1f
+        val scaleH = if (actualHeroHeightPx > maxH) maxH / actualHeroHeightPx else 1f
+        minOf(scaleW, scaleH).coerceIn(0.45f, 1f)
+    } else {
+        1f
+    }
+    val listTopRelRoot = (toolbarBottom - rootTopY).coerceAtLeast(0f)
+    val slotCenterRelRoot = (headerSlotCenterY - rootTopY).coerceAtLeast(0f)
+    val minHeaderTravelPx = with(density) { 40.dp.toPx() }
+    val startHeroCenterY = listTopRelRoot + actualHeroHeightPx / 2f
+    val endHeroCenterY = slotCenterRelRoot.takeIf { it > 0f } ?: (startHeroCenterY - minHeaderTravelPx)
+    val headerTravelPx = (startHeroCenterY - endHeroCenterY).coerceAtLeast(minHeaderTravelPx)
+
+    val headerCollapseProgress by remember(listState, startHeroCenterY, headerTravelPx) {
+        derivedStateOf {
+            when {
+                listState.firstVisibleItemIndex > 0 -> 1f
+                toolbarBottom <= 0f || headerSlotCenterY <= 0f -> 0f
+                else -> {
+                    val heroTopRelList = heroOffsetInItem0Px - listState.firstVisibleItemScrollOffset
+                    val pastTouchPx = (-heroTopRelList).coerceAtLeast(0f)
+                    (pastTouchPx / headerTravelPx).coerceIn(0f, 1f)
+                }
+            }
+        }
+    }
+    val showFloatingHeaderTitle = headerCollapseProgress > 0f
     val refreshState = rememberSpringRefreshState()
     val pull = rememberRefreshPull(refreshState)
     val currentMangaId by rememberUpdatedState(currentManga.id)
@@ -410,14 +497,22 @@ fun MangaEditorialDetailScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(DetailBg),
+            .background(DetailBg)
+            .onGloballyPositioned { rootTopY = it.positionInRoot().y }
+            .onSizeChanged { rootWidthPx = it.width },
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
             DetailTopBar(
-                categoryHeading = if (showingChapters) currentManga.title else categoryHeading,
+                categoryHeading = categoryHeading,
+                collapseProgress = headerCollapseProgress,
                 modifier = Modifier.onGloballyPositioned { toolbarBottom = it.positionInRoot().y + it.size.height },
+                onSlotMeasured = { centerY, widthPx, heightPx ->
+                    headerSlotCenterY = centerY
+                    headerSlotWidthPx = widthPx
+                    headerSlotHeightPx = heightPx
+                },
                 onBack = navigateUp,
                 onMenuClick = { showMenu = true },
                 onTitleClick = scrollToChapters,
@@ -587,23 +682,49 @@ fun MangaEditorialDetailScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 32.dp),
                                 ) {
-                                    Text(
-                                        text = currentManga.title,
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        color = DetailText,
-                                        minLines = 2,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Box(
+                                        contentAlignment = Alignment.TopCenter,
                                         modifier = Modifier
-                                            .onGloballyPositioned { titleY = it.positionInRoot().y }
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                                onClick = scrollToChapters,
-                                            ),
-                                    )
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { coords ->
+                                                val item0Offset = listState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.index == 0 }?.offset ?: 0
+                                                if (toolbarBottom > 0f && listState.firstVisibleItemIndex == 0 &&
+                                                    pull.value == 0f
+                                                ) {
+                                                    heroOffsetInItem0Px =
+                                                        (coords.positionInRoot().y - toolbarBottom) - item0Offset
+                                                }
+                                            },
+                                    ) {
+                                        // Preserve the 2-line hero footprint so author and actions below stay aligned.
+                                        Text(
+                                            text = currentManga.title,
+                                            style = heroTitleStyle,
+                                            textAlign = TextAlign.Center,
+                                            minLines = 2,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.graphicsLayer { alpha = 0f },
+                                        )
+                                        Text(
+                                            text = currentManga.title,
+                                            style = heroTitleStyle,
+                                            textAlign = TextAlign.Center,
+                                            color = DetailText,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .graphicsLayer {
+                                                    alpha = if (showFloatingHeaderTitle) 0f else 1f
+                                                }
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = scrollToChapters,
+                                                ),
+                                        )
+                                    }
 
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
@@ -1016,6 +1137,33 @@ fun MangaEditorialDetailScreen(
                         }
                     },
                     manga = currentManga,
+                )
+            }
+        }
+
+        // Render the docked hero title unclipped over the toolbar so the existing heading glides directly into the top bar.
+        if (showFloatingHeaderTitle) {
+            val floatingCenterY = lerp(startHeroCenterY, endHeroCenterY, headerCollapseProgress)
+            val floatingTopY = floatingCenterY - actualHeroHeightPx / 2f
+            val floatingScale = lerp(1f, headerTitleFitScale, headerCollapseProgress)
+            Box(
+                contentAlignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp)
+                    .graphicsLayer {
+                        translationY = floatingTopY
+                        scaleX = floatingScale
+                        scaleY = floatingScale
+                    },
+            ) {
+                Text(
+                    text = currentManga.title,
+                    style = heroTitleStyle,
+                    textAlign = TextAlign.Center,
+                    color = DetailText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1614,12 +1762,18 @@ fun MangaInfoDialog(
 @Composable
 fun DetailTopBar(
     categoryHeading: String,
+    collapseProgress: Float,
     onBack: () -> Unit,
     onMenuClick: () -> Unit,
     onTitleClick: () -> Unit,
+    onSlotMeasured: (centerY: Float, widthPx: Int, heightPx: Float) -> Unit,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
 ) {
+    val density = LocalDensity.current
+    val categoryStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+    var slotHeightPx by remember(density) { mutableFloatStateOf(with(density) { 48.dp.toPx() }) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1643,31 +1797,38 @@ fun DetailTopBar(
                 )
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
+                    .height(48.dp)
+                    .clipToBounds()
+                    .onGloballyPositioned { coords ->
+                        slotHeightPx = coords.size.height.toFloat()
+                        onSlotMeasured(
+                            coords.positionInRoot().y + coords.size.height / 2f,
+                            coords.size.width,
+                            coords.size.height.toFloat(),
+                        )
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onTitleClick,
                     ),
             ) {
-                AnimatedContent(
-                    targetState = categoryHeading,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "Title toolbar",
-                ) { title ->
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = DetailText,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = categoryHeading,
+                    style = categoryStyle,
+                    color = DetailText,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer {
+                        translationY = -slotHeightPx * collapseProgress
+                        alpha = (1f - collapseProgress * 1.4f).coerceIn(0f, 1f)
+                    },
+                )
             }
 
             Box {
