@@ -52,6 +52,42 @@ class LibraryPreferences(
     val autoUpdateInterval: Preference<Int> = preferenceStore.getInt("pref_library_update_interval_key", 0)
     val autoUpdateWhileOpen: Preference<Boolean> = preferenceStore.getBoolean("pref_library_update_while_open", false)
 
+    private val smartLastCheckedRaw: Preference<String> = preferenceStore.getString(
+        Preference.appStateKey("library_smart_last_checked"),
+        "",
+    )
+
+    fun getLastCheckedTimestamps(): Map<Long, Long> = synchronized(smartLastCheckedRaw) {
+        val raw = smartLastCheckedRaw.get()
+        if (raw.isBlank()) return emptyMap()
+        buildMap {
+            raw.split(';').forEach { entry ->
+                val sep = entry.indexOf(':')
+                if (sep > 0) {
+                    val id = entry.substring(0, sep).toLongOrNull()
+                    val ts = entry.substring(sep + 1).toLongOrNull()
+                    if (id != null && ts != null) put(id, ts)
+                }
+            }
+        }
+    }
+
+    fun markMangaChecked(mangaId: Long, timestampMs: Long) {
+        markMangaChecked(mapOf(mangaId to timestampMs))
+    }
+
+    fun markMangaChecked(updates: Map<Long, Long>, retainedIds: Set<Long>? = null) {
+        if (updates.isEmpty() && retainedIds == null) return
+        synchronized(smartLastCheckedRaw) {
+            val merged = getLastCheckedTimestamps().toMutableMap()
+            if (retainedIds != null) {
+                merged.keys.retainAll(retainedIds)
+            }
+            merged.putAll(updates)
+            smartLastCheckedRaw.set(merged.entries.joinToString(";") { "${it.key}:${it.value}" })
+        }
+    }
+
     val autoUpdateDeviceRestrictions: Preference<Set<String>> = preferenceStore.getStringSet(
         "library_update_restriction",
         setOf(

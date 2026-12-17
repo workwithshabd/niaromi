@@ -297,8 +297,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                     // Let startup finish before queueing an internal library refresh
                     delay(5.seconds)
                 } else if (whileOpen) {
-                    // Brief cooldown between continuous foreground checks
-                    delay(2.minutes)
+                    // Brief cooldown between continuous smart foreground checks
+                    delay(5.minutes)
                 }
 
                 wm.getWorkInfosByTagFlow(LibraryUpdateWorker.TAG)
@@ -317,13 +317,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 }
 
                 if (!isActive) break
-                if (!libraryPreferences.autoUpdateWhileOpen.get() && libraryPreferences.autoUpdateInterval.get() <= 0) {
+                val continuousNow = libraryPreferences.autoUpdateWhileOpen.get()
+                if (!continuousNow && libraryPreferences.autoUpdateInterval.get() <= 0) {
                     break
                 }
 
                 LibraryUpdateWorker.startNow(
                     workManager = wm,
                     isInternalAuto = true,
+                    isContinuous = continuousNow,
                 )
                 delay(2.seconds)
             }
