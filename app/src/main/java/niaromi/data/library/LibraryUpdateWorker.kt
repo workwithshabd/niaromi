@@ -71,7 +71,6 @@ import niaromi.util.storage.getUriCompat
 import niaromi.util.system.createFileInCacheDir
 import niaromi.util.system.isConnectedToWifi
 import niaromi.util.system.isRunning
-import niaromi.util.system.setForegroundSafely
 import niaromi.util.system.workManager
 import tachiyomi.i18n.MR
 import java.io.File
@@ -80,9 +79,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -129,8 +126,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 return Result.retry()
             }
         }
-
-        setForegroundSafely()
 
         libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
 
@@ -193,7 +188,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         if (isManual) {
             mangaToUpdate = listToUpdate.sortedBy { it.manga.title }
-            notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
             return
         }
 
@@ -243,8 +237,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
             }
             .sortedBy { it.manga.title }
 
-        notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
-
         if (skippedUpdates.isNotEmpty()) {
             // TODO: surface skipped reasons to user?
             logcat {
@@ -259,15 +251,9 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
     /**
      * Method that updates manga in [mangaToUpdate]. It's called in a background thread, so it's safe
      * to do heavy operations or network calls here.
-     * For each manga it calls [updateManga] and updates the notification showing the current
-     * progress.
-     *
-     * @return an observable delivering the progress of each update.
      */
     private suspend fun updateChapterList() {
         val semaphore = Semaphore(5)
-        val progressCount = AtomicInt(0)
-        val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
         val hasDownloads = AtomicBoolean(false)
@@ -289,44 +275,38 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                                     return@forEach
                                 }
 
-                                withUpdateNotification(
-                                    currentlyUpdatingManga,
-                                    progressCount,
-                                    manga,
-                                ) {
-                                    try {
-                                        val newChapters = updateManga(manga, fetchWindow)
-                                            .sortedByDescending { it.sourceOrder }
+                                try {
+                                    val newChapters = updateManga(manga, fetchWindow)
+                                        .sortedByDescending { it.sourceOrder }
 
-                                        if (newChapters.isNotEmpty()) {
-                                            val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
+                                    if (newChapters.isNotEmpty()) {
+                                        val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
 
-                                            if (chaptersToDownload.isNotEmpty()) {
-                                                downloadChapters(manga, chaptersToDownload)
-                                                hasDownloads.store(true)
-                                            }
-
-                                            // Sources update concurrently, and getAndSet is a separate read and write
-                                            synchronized(libraryPreferences.newUpdatesCount) {
-                                                libraryPreferences.newUpdatesCount.getAndSet { it + newChapters.size }
-                                            }
-
-                                            // Convert to the manga that contains new chapters
-                                            newUpdates.add(manga to newChapters.toTypedArray())
+                                        if (chaptersToDownload.isNotEmpty()) {
+                                            downloadChapters(manga, chaptersToDownload)
+                                            hasDownloads.store(true)
                                         }
-                                    } catch (e: Throwable) {
-                                        val errorMessage = when (e) {
-                                            is NoChaptersException -> context.stringResource(
-                                                MR.strings.no_chapters_error,
-                                            )
-                                            // failedUpdates will already have the source, don't need to copy it into the message
-                                            is SourceNotInstalledException -> context.stringResource(
-                                                MR.strings.loader_not_implemented_error,
-                                            )
-                                            else -> e.message
+
+                                        // Sources update concurrently, and getAndSet is a separate read and write
+                                        synchronized(libraryPreferences.newUpdatesCount) {
+                                            libraryPreferences.newUpdatesCount.getAndSet { it + newChapters.size }
                                         }
-                                        failedUpdates.add(manga to errorMessage)
+
+                                        // Convert to the manga that contains new chapters
+                                        newUpdates.add(manga to newChapters.toTypedArray())
                                     }
+                                } catch (e: Throwable) {
+                                    val errorMessage = when (e) {
+                                        is NoChaptersException -> context.stringResource(
+                                            MR.strings.no_chapters_error,
+                                        )
+                                        // failedUpdates will already have the source, don't need to copy it into the message
+                                        is SourceNotInstalledException -> context.stringResource(
+                                            MR.strings.loader_not_implemented_error,
+                                        )
+                                        else -> e.message
+                                    }
+                                    failedUpdates.add(manga to errorMessage)
                                 }
                             }
                         }
@@ -383,34 +363,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         }
 
         return if (update.manga.favorite) update.newChapters else emptyList()
-    }
-
-    private suspend fun withUpdateNotification(
-        updatingManga: CopyOnWriteArrayList<Manga>,
-        completed: AtomicInt,
-        manga: Manga,
-        block: suspend () -> Unit,
-    ) = coroutineScope {
-        ensureActive()
-
-        updatingManga.add(manga)
-        notifier.showProgressNotification(
-            updatingManga,
-            completed.load(),
-            mangaToUpdate.size,
-        )
-
-        block()
-
-        ensureActive()
-
-        updatingManga.remove(manga)
-        completed.incrementAndFetch()
-        notifier.showProgressNotification(
-            updatingManga,
-            completed.load(),
-            mangaToUpdate.size,
-        )
     }
 
     /**
