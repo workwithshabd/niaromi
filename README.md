@@ -33,9 +33,29 @@ Niaromi is a variant of [Mihon](https://github.com/mihonapp/mihon) with a librar
 
 Niaromi requires **Android 8.0 or later**.
 
-1. Open the [latest GitHub release](https://github.com/workwithshabd/niaromi/releases/latest).
+### 1. Install and set up the app
+
+1. Open the [latest GitHub release](https://github.com/workwithshabd/niaromi/releases/latest) (or visit the [official website](https://workwithshabd.github.io/niaromi/)).
 2. Download **Universal** if you’re unsure which build to choose. Use **ARM 64-bit** or **ARM 32-bit** if you know your device’s architecture.
-3. Open the APK and follow Android’s installation prompts.
+3. Open the downloaded `.apk`, allow **Install unknown apps** if prompted by Android, and complete installation.
+4. Launch Niaromi and finish the onboarding steps (grant storage/notification permissions when prompted, or optionally restore an existing backup). Niaromi sets up a default storage folder automatically, which you can adjust later in **Settings → Data and storage**.
+
+### 2. Add an extension store
+
+Niaromi ships empty without bundled content catalogs. To browse remote sources, add your own compatible third-party extension store first:
+
+1. Open the **Settings** tab in Niaromi.
+2. Go to **Browse → Extension stores**.
+3. Tap the **Add** (`+`) button and paste the repository `index.min.json` URL for the compatible manga or video extension store you want to use.
+4. Tap **Add** to save the store, then pull down or tap refresh (`↻`) if you want to reload its catalog.
+
+### 3. Install extensions
+
+1. Open **Settings → Extensions** (or **Settings → Browse → Extensions**).
+2. Browse or search the list of available manga, comic, or video extensions fetched from your added store(s).
+3. Tap **Install** next to any extension you want to add and approve Android’s install prompt.
+4. If an extension shows a **Trust** prompt before loading, review it and tap **Trust** if you want to enable it.
+5. Switch to **Explore** to search across your installed extensions, or add titles directly to **Read** and **Watch**.
 
 For future updates, open **Niaromi → Settings → Check for updates**. In-place upgrades require a build signed with the same certificate as your current installation.
 
