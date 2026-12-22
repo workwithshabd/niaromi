@@ -2,27 +2,28 @@
 
 # Niaromi
 
-**An Android reader for manga, manhwa, comics, and EPUB books.**
+**An Android reader and media client for manga, manhwa, comics, EPUB books, and compatible video playback.**
 
 [![Official Website](https://img.shields.io/badge/Website-niaromi-523E7A?style=for-the-badge)](https://workwithshabd.github.io/niaromi/)
 [![Download the latest APK](https://img.shields.io/badge/Download-Latest%20APK-725AC1?style=for-the-badge)](https://github.com/workwithshabd/niaromi/releases/latest)
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-27845B?style=for-the-badge)](#get-niaromi)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-266DB2?style=for-the-badge)](LICENSE)
 
-[Official website](https://workwithshabd.github.io/niaromi/) · [Get Niaromi](#get-niaromi) · [Features](#features) · [Report a problem](#report-a-problem)
+[Official website](https://workwithshabd.github.io/niaromi/) · [Get Niaromi](#get-niaromi) · [Features](#features) · [Content notice](#content-and-anti-piracy-notice) · [Report a problem](#report-a-problem)
 
 </div>
 
 ## A different approach to Mihon
 
-Niaromi is a variant of [Mihon](https://github.com/mihonapp/mihon) with a library-first approach. Home puts new chapters alongside your genres and custom collections. Explore brings extension search and discovery into one place, and the interface uses Android’s Material 3 design throughout the main screens. Niaromi also supports importing EPUB books alongside your manga and comics.
+Niaromi is a variant of [Mihon](https://github.com/mihonapp/mihon) with a library-first approach. **Read** puts new chapters alongside your genres and custom collections, **Watch** brings episodic playback powered by MPV once you import compatible video sources or extensions, and **Explore** unifies search and discovery across installed sources using Android’s Material 3 design. Niaromi also supports importing local EPUB books alongside your manga and comics.
 
 ## Features
 
 | Area | What you can do |
 | --- | --- |
-| **Home and collections** | Browse recent chapters from Home, sort titles by last read, and organize your library with genres and custom collections. In **View all**, choose compact, comfortable, or cover-only grids and set the number of titles per row. |
-| **Explore and extensions** | Discover titles based on your reading history, search across installed extensions, and prioritize the extensions you prefer. Pull down to refresh the feed. |
+| **Read and collections** | Browse recent chapters from **Read**, sort titles by last read, and organize your library with genres and custom collections. In **View all**, choose compact, comfortable, or cover-only grids and set the number of titles per row. |
+| **Watch and MPV playback** | Organize series and films into watchlists, track episode progress locally, and play compatible anime, movies, or other video media through the built-in MPV player after adding or importing your chosen video extensions or sources. |
+| **Explore and extensions** | Discover titles based on your reading history, search across both manga and video extensions in one place, and prioritize the sources you prefer. Pull down to refresh the feed. |
 | **Reading** | Resume from your reading progress, browse chapters in latest-first order, download chapters for offline reading, and import local EPUB books. |
 | **Appearance** | Choose Light, Dark, or System mode and set an accent. Pure black dark mode is an optional setting. |
 | **Backups** | Create and restore local backups or use optional Google Drive backups. |
@@ -38,7 +39,11 @@ Niaromi requires **Android 8.0 or later**.
 
 For future updates, open **Niaromi → Settings → Check for updates**. In-place upgrades require a build signed with the same certificate as your current installation.
 
-Niaromi is a reading client. It does not host or distribute manga, comics, or books. Extensions retrieve content from third-party sources.
+## Content and anti-piracy notice
+
+Niaromi is strictly a client-side reading and playback tool. **This project does not support piracy in any form**, and **the app does not store, host, mirror, index, or distribute any manga, comics, books, anime, movies, or other media content**.
+
+Niaromi ships without preloaded third-party media catalogs. Any reading material or video media—such as anime, films, or other series—can only be accessed after you import local files or add compatible third-party extensions or sources yourself. You are solely responsible for ensuring that you have the legal right and authorization to access any sources or media you import and use within the app.
 
 ## Report a problem
 
