@@ -14,6 +14,7 @@ android {
 }
 
 dependencies {
+    api("org.nanohttpd:nanohttpd:2.3.1")
     implementation(projects.core.common)
 
     implementation(libs.kotlinx.serialization.json)
