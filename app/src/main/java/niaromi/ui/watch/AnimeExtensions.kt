@@ -151,7 +151,7 @@ internal class AnimeExtensions(private val context: Context) {
         }
         check(trusted(current)) { "Review the extension signature first" }
         val app = requireNotNull(current.info.applicationInfo)
-        val loader = DelegateLastClassLoaderCompat(app.sourceDir, null, context.classLoader)
+        val loader = DelegateLastClassLoaderCompat(app.sourceDir, app.nativeLibraryDir, context.classLoader)
         val classes = requireNotNull(app.metaData.getString("tachiyomi.animeextension.class"))
         return classes.split(';').flatMap { entry ->
             val name = entry.trim().let { if (it.startsWith('.')) current.pkg + it else it }

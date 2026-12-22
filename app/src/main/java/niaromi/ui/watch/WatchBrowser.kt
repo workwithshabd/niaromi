@@ -52,6 +52,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import niaromi.core.common.util.system.logcat
 import niaromi.core.navigation.LocalNavigator
 import niaromi.core.navigation.WebViewRoute
 import niaromi.presentation.core.util.isTabletUi
@@ -164,8 +166,17 @@ internal fun WatchBrowser(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkageError) {
-                error = "This extension requires a different version of the anime API."
+                logcat(LogPriority.ERROR, e) { "Extension linkage error on $pkg" }
+                val detail = listOfNotNull(e::class.simpleName, e.message?.take(100))
+                    .filter { it.isNotBlank() }
+                    .joinToString(": ")
+                error = if (detail.isNotEmpty()) {
+                    "This extension requires a different version of the anime API ($detail)."
+                } else {
+                    "This extension requires a different version of the anime API."
+                }
             } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "WatchBrowser load failed on $pkg" }
                 error = e.message?.take(180) ?: "Could not load this source."
             } finally {
                 if (task == coroutineContext[Job]) task = null

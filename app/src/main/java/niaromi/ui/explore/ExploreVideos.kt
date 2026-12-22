@@ -39,7 +39,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import logcat.LogPriority
 import niaromi.app.di.appGraph
+import niaromi.core.common.util.system.logcat
 import niaromi.presentation.explore.ExploreTitleCard
 import niaromi.ui.watch.AnimeExtensions
 import niaromi.ui.watch.AnimeTitle
@@ -80,13 +82,25 @@ internal class VideoCatalog(
             page++
         } catch (e: Exception) {
             coroutineContext.ensureActive()
-            message = if (e.message.orEmpty().contains("token is required", true)) {
-                "Token required. Open Extensions → $name → Source settings."
-            } else {
-                "Unavailable. Pull down to retry."
+            logcat(LogPriority.ERROR, e) { "Video catalog failed for $name ($pkg)" }
+            val detail = e.message?.trim()?.take(120).orEmpty()
+            message = when {
+                detail.contains("token is required", true) -> {
+                    "Token required. Open Extensions → $name → Source settings."
+                }
+                detail.isNotEmpty() -> "Unavailable: $detail. Pull down to retry."
+                else -> "Unavailable. Pull down to retry."
             }
-        } catch (_: LinkageError) {
-            message = "Incompatible extension"
+        } catch (e: LinkageError) {
+            logcat(LogPriority.ERROR, e) { "Video catalog linkage error for $name ($pkg)" }
+            val detail = listOfNotNull(e::class.simpleName, e.message?.take(100))
+                .filter { it.isNotBlank() }
+                .joinToString(": ")
+            message = if (detail.isNotEmpty()) {
+                "Incompatible extension ($detail)"
+            } else {
+                "Incompatible extension"
+            }
         }
     }
 }
@@ -138,10 +152,12 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
                         service.sources(plugin).filter {
                             (it.lang == "all" || it.lang in languages) && it.id.toString() !in disabled
                         }.map { VideoCatalog(plugin.pkg, it, query, plugin.pkg in preferred) }
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         coroutineContext.ensureActive()
+                        logcat(LogPriority.ERROR, e) { "Failed to load video sources for ${plugin.pkg}" }
                         emptyList()
-                    } catch (_: LinkageError) {
+                    } catch (e: LinkageError) {
+                        logcat(LogPriority.ERROR, e) { "Linkage error loading video sources for ${plugin.pkg}" }
                         emptyList()
                     }
                 }
