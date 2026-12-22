@@ -31,8 +31,8 @@ android {
     defaultConfig {
         applicationId = "app.niaromi"
 
-        versionCode = 63
-        versionName = "0.21.27"
+        versionCode = 64
+        versionName = "0.21.28"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "true")
 
