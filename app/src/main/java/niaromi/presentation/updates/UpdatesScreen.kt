@@ -155,100 +155,30 @@ fun UpdateScreen(
                         it.update.mangaTitle.contains(search, true) || it.update.chapterName.contains(search, true)
                     }.groupBy { it.update.mangaId }.values.toList()
                 }
-                Column(
-                    Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding()),
-                ) {
-                    EditorialSearchBar(
-                        query = query,
-                        onQueryChange = { query = it },
-                        placeholder = "Search latest chapters",
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                    )
-                    val refreshState = rememberSpringRefreshState()
-                    PullRefresh(
-                        state = refreshState,
-                        refreshing = false,
-                        onRefresh = { scope.launch { onUpdateLibrary() } },
-                        enabled = !state.selectionMode,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(96.dp),
-                            modifier = Modifier.fillMaxSize().refreshStretch(rememberRefreshPull(refreshState)),
-                            contentPadding = PaddingValues(
-                                start = 20.dp,
-                                end = 20.dp,
-                                bottom = contentPadding.calculateBottomPadding() + 12.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            item(key = "last_update", span = { GridItemSpan(maxLineSpan) }) {
-                                UpdatesLastUpdatedHeader(lastUpdated = lastUpdated)
-                            }
-                            if (groups.isEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    EmptyScreen(
-                                        stringRes = if (hasActiveFilters || query.isNotBlank()) {
-                                            MR.strings.error_no_match
-                                        } else {
-                                            MR.strings.information_no_recent
-                                        },
-                                        modifier = Modifier.height(280.dp),
-                                    )
-                                }
-                            }
-                            items(groups, key = { it.first().update.mangaId }) { chapters ->
-                                val first = chapters.first()
-                                val selected = chapters.any { it.selected }
-                                val shape = MaterialTheme.shapes.extraSmall
-                                Card(
-                                    shape = shape,
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (selected) {
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .clip(shape)
-                                        .animateItem()
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (state.selectionMode) {
-                                                    chapters.forEach { onUpdateSelected(it, !selected, false) }
-                                                } else {
-                                                    onClickCover(first)
-                                                }
-                                            },
-                                            onLongClick = { chapterMenuId = first.update.mangaId },
-                                        ),
-                                ) {
-                                    Box {
-                                        MangaCover.Book(
-                                            data = first.update.coverData,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentDescription = first.update.mangaTitle,
-                                            shape = MaterialTheme.shapes.extraSmall,
-                                        )
-                                        LatestChapterActions(chapters, selectionMode = state.selectionMode)
-                                    }
-                                    Column(Modifier.padding(8.dp)) {
-                                        Text(
-                                            first.update.mangaTitle,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            minLines = 2,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
+                UpdatesGrid(
+                    padding = contentPadding,
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "Search latest chapters",
+                    refresh = { scope.launch { onUpdateLibrary() } },
+                    enabled = !state.selectionMode,
+                    hasActiveFilters = hasActiveFilters,
+                    lastUpdated = lastUpdated,
+                    groups = groups,
+                    itemKey = { it.first().update.mangaId },
+                    title = { it.first().update.mangaTitle },
+                    cover = { it.first().update.coverData },
+                    isSelected = { chapters -> chapters.any { it.selected } },
+                    onClick = { chapters ->
+                        if (state.selectionMode) {
+                            val selected = chapters.any { it.selected }
+                            chapters.forEach { onUpdateSelected(it, !selected, false) }
+                        } else {
+                            onClickCover(chapters.first())
                         }
-                    }
-                }
+                    },
+                    onLongClick = { chapterMenuId = it.first().update.mangaId },
+                ) { chapters -> LatestChapterActions(chapters, selectionMode = state.selectionMode) }
                 val menuChapters = state.items.filter { it.update.mangaId == chapterMenuId }
                 if (menuChapters.isNotEmpty()) {
                     AlertDialog(
@@ -387,4 +317,115 @@ private fun UpdatesBottomBar(
 sealed interface UpdatesUiModel {
     data class Header(val date: LocalDate) : UpdatesUiModel
     data class Item(val item: UpdatesItem) : UpdatesUiModel
+}
+
+@Composable
+internal fun <T> UpdatesGrid(
+    padding: PaddingValues,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    refresh: () -> Unit,
+    lastUpdated: Long,
+    groups: List<T>,
+    itemKey: (T) -> Any,
+    title: (T) -> String,
+    cover: (T) -> Any?,
+    onClick: (T) -> Unit,
+    onLongClick: (T) -> Unit,
+    isSelected: (T) -> Boolean = { false },
+    refreshing: Boolean = false,
+    enabled: Boolean = true,
+    hasActiveFilters: Boolean = false,
+    actions: @Composable androidx.compose.foundation.layout.BoxScope.(T) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+    ) {
+        EditorialSearchBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            placeholder = placeholder,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+        )
+        val refreshState = rememberSpringRefreshState()
+        PullRefresh(
+            state = refreshState,
+            refreshing = refreshing,
+            onRefresh = refresh,
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
+        ) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(96.dp),
+                modifier = Modifier.fillMaxSize().refreshStretch(rememberRefreshPull(refreshState)),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = padding.calculateBottomPadding() + 12.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (lastUpdated > 0) {
+                    item(key = "last_update", span = { GridItemSpan(maxLineSpan) }) {
+                        UpdatesLastUpdatedHeader(lastUpdated = lastUpdated)
+                    }
+                }
+                if (groups.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyScreen(
+                            stringRes = if (hasActiveFilters || query.isNotBlank()) {
+                                MR.strings.error_no_match
+                            } else {
+                                MR.strings.information_no_recent
+                            },
+                            modifier = Modifier.height(280.dp),
+                        )
+                    }
+                }
+                items(groups, key = itemKey) { group ->
+                    val selected = isSelected(group)
+                    val shape = MaterialTheme.shapes.extraSmall
+                    Card(
+                        shape = shape,
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                Color.Transparent
+                            },
+                        ),
+                        modifier = Modifier
+                            .clip(shape)
+                            .animateItem()
+                            .combinedClickable(
+                                onClick = { onClick(group) },
+                                onLongClick = { onLongClick(group) },
+                            ),
+                    ) {
+                        Box {
+                            MangaCover.Book(
+                                data = cover(group),
+                                modifier = Modifier.fillMaxWidth(),
+                                contentDescription = title(group),
+                                shape = MaterialTheme.shapes.extraSmall,
+                            )
+                            actions(group)
+                        }
+                        Column(Modifier.padding(8.dp)) {
+                            Text(
+                                title(group),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                minLines = 2,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

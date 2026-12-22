@@ -62,6 +62,9 @@ data class BrowseSourceRoute(
 ) : NavKey
 
 @Serializable
+data class VideoSourceRoute(val pkgName: String) : NavKey
+
+@Serializable
 data class ExtensionDetailsRoute(val pkgName: String) : NavKey
 
 @Serializable

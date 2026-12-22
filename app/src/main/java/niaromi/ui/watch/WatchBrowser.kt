@@ -1,0 +1,410 @@
+package niaromi.ui.watch
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import coil3.compose.AsyncImage
+import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
+import eu.kanade.tachiyomi.animesource.model.FetchType
+import eu.kanade.tachiyomi.animesource.model.SAnime
+import eu.kanade.tachiyomi.animesource.model.SEpisode
+import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import niaromi.core.navigation.LocalNavigator
+import niaromi.core.navigation.WebViewRoute
+import niaromi.presentation.core.util.isTabletUi
+import niaromi.ui.browse.extension.details.SourcePreferencesScreen
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+private sealed class Page(val label: String) {
+    data object Opening : Page("Opening source…")
+    class Configure(val source: ConfigurableAnimeSource) : Page(source.name)
+    class Sources(val plugin: AnimePlugin, val list: List<AnimeSource>) : Page(plugin.name)
+    class SourceInfo(val plugin: AnimePlugin, val source: AnimeSource) : Page(source.name)
+    class Details(
+        val origin: SourceInfo?,
+        val title: AnimeTitle,
+        cached: EpisodeList? = null,
+    ) : Page(title.anime.title) {
+        val restored = cached
+        var episodes by mutableStateOf(cached?.episodes)
+        var seasons by mutableStateOf(cached?.seasons)
+    }
+}
+
+@Composable
+internal fun VideoSourceScreen(pkg: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val library = remember { AnimeLibrary(context) }
+    val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    WatchBrowser(null, library, null, onClose, pkg) { player.launch(it) }
+}
+
+@Composable
+internal fun WatchBrowser(
+    initial: AnimeTitle?,
+    library: AnimeLibrary,
+    resume: WatchedVideo?,
+    onClose: () -> Unit,
+    pkg: String = requireNotNull(initial).pkg,
+    onSearch: (String) -> Unit = {},
+    siblings: List<AnimeTitle> = emptyList(),
+    onSelect: (AnimeTitle) -> Unit = {},
+    autoPlay: Boolean = false,
+    play: (Intent) -> Unit,
+) {
+    val context = LocalContext.current
+    val history = remember { WatchHistory(context) }
+    var pending by remember { mutableStateOf(resume) }
+    var startNext by remember { mutableStateOf(autoPlay) }
+    val extensions = remember { AnimeExtensions(context) }
+    val stack = remember {
+        mutableStateListOf<Page>(Page.Opening).apply {
+            if (initial != null && library.saved(initial)) {
+                library.lists.peek(initial)?.let { add(Page.Details(null, initial, it)) }
+            }
+        }
+    }
+    val page = stack.last()
+    val scope = rememberCoroutineScope()
+    var task by remember { mutableStateOf<Job?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var trust by remember { mutableStateOf<AnimePlugin?>(null) }
+    val navigator = LocalNavigator.current
+    var revision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        revision++
+        onPauseOrDispose {}
+    }
+    val episodes = (page as? Page.Details)?.episodes
+    val seasons = (page as? Page.Details)?.seasons
+    val saved = remember(page, revision) { page is Page.Details && library.saved(page.title) }
+    LaunchedEffect(page, episodes, seasons, saved) {
+        if (page is Page.Details && saved && (episodes != null || seasons != null)) {
+            if (episodes === page.restored?.episodes && seasons === page.restored?.seasons) return@LaunchedEffect
+            withContext(Dispatchers.IO) {
+                library.lists.save(page.title, EpisodeList(episodes, seasons))
+            }
+        }
+    }
+    LaunchedEffect(page, episodes, revision) {
+        if (page is Page.Details && episodes != null) {
+            library.updateCounts(
+                page.title,
+                episodes.size,
+                episodes.count {
+                    !history.watched(episodeKey(page.title.key, it))
+                },
+            )
+            if (saved && (page.origin != null || !EpisodeFeed(context).prefs.contains(page.title.key))) {
+                EpisodeFeed(context).record(page.title, page.title, episodes)
+            }
+        }
+    }
+
+    fun back() {
+        task?.cancel()
+        error = null
+        if (stack.size <= 2) {
+            onClose()
+        } else {
+            stack.removeAt(stack.lastIndex)
+        }
+    }
+    BackHandler { back() }
+
+    fun <T> load(fetch: suspend () -> T, done: (T) -> Unit) {
+        task?.cancel()
+        error = null
+        task = scope.launch {
+            try {
+                done(withContext(Dispatchers.IO) { fetch() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: LinkageError) {
+                error = "This extension requires a different version of the anime API."
+            } catch (e: Exception) {
+                error = e.message?.take(180) ?: "Could not load this source."
+            } finally {
+                if (task == coroutineContext[Job]) task = null
+            }
+        }
+    }
+
+    fun open(plugin: AnimePlugin, title: AnimeTitle? = null) {
+        if (!extensions.trusted(plugin)) {
+            trust = plugin
+            return
+        }
+        load({ extensions.sources(plugin) }) { sources ->
+            if (title != null) {
+                val source =
+                    sources.firstOrNull { it.id == title.sourceId } ?: kotlin.error("Source no longer available")
+                stack.add(Page.Details(Page.SourceInfo(plugin, source), title))
+            } else if (sources.size == 1) {
+                stack.add(Page.SourceInfo(plugin, sources.first()))
+            } else {
+                stack.add(Page.Sources(plugin, sources))
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (page is Page.Details) return@LaunchedEffect
+        if (initial != null && library.saved(initial)) {
+            val cached = withContext(Dispatchers.IO) { library.lists.read(initial) }
+            if (cached != null) {
+                stack.add(Page.Details(null, initial, cached))
+                return@LaunchedEffect
+            }
+        }
+        load({ extensions.installed() }) { plugins ->
+            val plugin = plugins.find { it.pkg == pkg } ?: kotlin.error("Reinstall $pkg in Extensions.")
+            open(plugin, initial)
+        }
+    }
+
+    trust?.let { plugin ->
+        AlertDialog(
+            onDismissRequest = onClose,
+            title = { Text("Trust ${plugin.name}?") },
+            text = {
+                Text(
+                    "Extensions run inside Niaromi. Only trust publishers you recognize.\n\n${plugin.pkg}\n\nSHA-256\n${plugin.signer}",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    trust = null
+                    extensions.trust(plugin)
+                    open(plugin, initial?.takeIf { it.pkg == plugin.pkg })
+                }) { Text("Trust and open") }
+            },
+            dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+        )
+    }
+
+    fun origin(target: Page.Details): Page.SourceInfo {
+        target.origin?.let { return it }
+        val plugin = (AnimeExtensions.snapshot ?: extensions.installed()).firstOrNull { it.pkg == pkg }
+            ?: kotlin.error("Reinstall $pkg in Extensions.")
+        val source = extensions.sources(plugin).first { it.id == target.title.sourceId }
+        return Page.SourceInfo(plugin, source)
+    }
+
+    fun details(target: Page.Details) {
+        val title = target.title
+        val anime = title.anime
+        load({
+            val source = origin(target).source
+            if (anime.fetch_type == FetchType.Seasons) {
+                EpisodeList(seasons = source.getAnimeSeasonUpdate(anime, emptyList(), false, true).seasons)
+            } else {
+                EpisodeList(episodes = source.getAnimeEpisodeUpdate(anime, emptyList(), false, true).episodes)
+            }
+        }) { list ->
+            if (list.episodes.isNullOrEmpty() && list.seasons.isNullOrEmpty() &&
+                (target.episodes != null || target.seasons != null)
+            ) {
+                error = "No updates returned. Keeping saved episodes."
+            } else {
+                target.episodes = list.episodes
+                target.seasons = list.seasons
+                if (target.origin == null &&
+                    library.saved(title)
+                ) {
+                    list.episodes?.let { EpisodeFeed(context).record(title, title, it) }
+                }
+            }
+        }
+    }
+
+    fun streams(target: Page.Details, episode: SEpisode) {
+        val id = episodeKey(target.title.key, episode)
+        load({
+            val origin = origin(target)
+            val source = origin.source
+            suspend fun resolve(item: SEpisode): StreamSession {
+                val hosts = source.streams(item, origin.plugin.legacy)
+                val videos = source.videos(hosts)
+                check(videos.isNotEmpty()) { "No streams for this episode" }
+                val session = StreamSession(source, videos)
+                session.start(networkKbps(context))
+                return session
+            }
+            try {
+                resolve(episode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (target.origin != null) throw e
+                val items = source.getAnimeEpisodeUpdate(target.title.anime, emptyList(), false, true).episodes
+                val fresh = items.firstOrNull { episodeKey(target.title.key, it) == id }
+                    ?: items.singleOrNull { it.name == episode.name && it.episode_number == episode.episode_number }
+                    ?: throw e
+                library.lists.save(target.title, EpisodeList(episodes = items))
+                resolve(fresh)
+            }
+        }) { session ->
+            StreamSession.active = session
+            play(
+                session.intent(context, "${target.label} · ${episode.name}").apply {
+                    putExtra("episodeNumber", trackedNumber(episode.episode_number))
+                    putExtra("episode", id)
+                    putExtra("series", target.title.encode())
+                },
+            )
+        }
+    }
+
+    if (page == Page.Opening && initial != null && (library.contains(initial) || library.contains(initial, true))) {
+        VideoDetails(
+            initial, null, library, history, null, null, siblings, onSelect, revision, false, error,
+            { revision++ }, { }, onSearch, ::back, { }, { },
+        )
+        return
+    }
+
+    if (page is Page.Details) {
+        LaunchedEffect(page.episodes) {
+            val episodes = page.episodes ?: return@LaunchedEffect
+            val recent = pending
+            if (recent == null && !startNext) return@LaunchedEffect
+            startNext = false
+            pending = null
+            val ep = if (recent != null) {
+                episodes.firstOrNull { episodeKey(page.title.key, it) == recent.episode }
+            } else {
+                episodes.firstOrNull { history.position(episodeKey(page.title.key, it)) > 0 }
+                    ?: episodes.asReversed().firstOrNull { !history.watched(episodeKey(page.title.key, it)) }
+                    ?: episodes.lastOrNull()
+            }
+            if (ep == null) error = "Episode unavailable" else streams(page, ep)
+        }
+    }
+
+    LaunchedEffect(page) {
+        if (page is Page.Details && page.episodes == null && page.seasons == null) details(page)
+    }
+
+    if (page is Page.Details) {
+        key(page) {
+            VideoDetails(
+                page.title, page.origin?.source, library, history, page.episodes, page.seasons,
+                siblings, onSelect,
+                revision, task != null && page.episodes == null && page.seasons == null, error,
+                { revision++ }, { details(page) }, onSearch, ::back,
+                { ep -> streams(page, ep) },
+                { season ->
+                    val title = AnimeTitle(pkg, page.title.sourceId, season)
+                    load({ library.lists.read(title) }) { stack.add(Page.Details(page.origin, title, it)) }
+                },
+            )
+        }
+        return
+    }
+    if (page is Page.Configure) {
+        SourcePreferencesScreen(page.source.id, page.source, ::back)
+        return
+    }
+
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp)
+            .padding(bottom = if (isTabletUi()) 0.dp else 72.dp),
+    ) {
+        TextButton(onClick = ::back) { Text("‹  Back") }
+        Text(page.label, style = MaterialTheme.typography.headlineSmall, maxLines = 2)
+        if (task != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        key(page) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (page) {
+                    Page.Opening -> Unit
+                    is Page.Configure -> Unit
+                    is Page.Sources -> items(page.list) { source ->
+                        WatchRow(source.name, source.lang) { stack.add(Page.SourceInfo(page.plugin, source)) }
+                    }
+                    is Page.SourceInfo -> {
+                        if (page.source is AnimeHttpSource) {
+                            item {
+                                TextButton(onClick = {
+                                    navigator.push(WebViewRoute(page.source.getHomeUrl(), page.source.name))
+                                }) { Text("Open in WebView") }
+                            }
+                        }
+                        if (page.source is ConfigurableAnimeSource) {
+                            item {
+                                FilledTonalButton(onClick = {
+                                    error = null
+                                    task?.cancel()
+                                    stack.add(Page.Configure(page.source))
+                                }) { Text("Source settings") }
+                            }
+                        }
+                        item { Text("Find titles and search this source in Explore.") }
+                    }
+                    is Page.Details -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WatchRow(name: String, detail: String, cover: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!cover.isNullOrBlank()) {
+            AsyncImage(cover, null, Modifier.size(56.dp, 76.dp), contentScale = ContentScale.Crop)
+        }
+        Column {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}

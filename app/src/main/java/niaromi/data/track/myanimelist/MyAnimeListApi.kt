@@ -37,7 +37,7 @@ class MyAnimeListApi(
     private val json: Json,
 ) {
 
-    private val authClient = client.newBuilder().addInterceptor(interceptor).build()
+    internal val authClient = client.newBuilder().addInterceptor(interceptor).build()
 
     suspend fun getAccessToken(authCode: String): MALOAuth {
         return withContext(Dispatchers.IO) {

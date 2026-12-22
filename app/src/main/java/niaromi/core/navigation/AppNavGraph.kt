@@ -109,6 +109,10 @@ fun EntryProviderScope<NavKey>.appEntries() {
             BrowseSourceScreen(route.sourceId, route.listingQuery)
         }
     }
+    entry<VideoSourceRoute> { route ->
+        val navigator = LocalNavigator.current
+        niaromi.ui.watch.VideoSourceScreen(route.pkgName) { navigator.pop() }
+    }
     entry<ExtensionDetailsRoute> { route ->
         ExtensionDetailsScreen(route.pkgName)
     }

@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import niaromi.icons.materialsymbols.MaterialSymbols
-import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
+import niaromi.icons.materialsymbols.rounded.Book
 import niaromi.presentation.core.components.BadgeGroup
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.util.selectedBackground
@@ -395,7 +395,7 @@ private fun ContinueReadingButton(
             modifier = Modifier.size(size),
         ) {
             Icon(
-                imageVector = MaterialSymbols.RoundedFilled.PlayArrow,
+                imageVector = MaterialSymbols.Rounded.Book,
                 contentDescription = stringResource(MR.strings.action_resume),
                 modifier = Modifier.size(iconSize),
             )

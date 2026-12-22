@@ -98,14 +98,16 @@ fun ExtensionScreen(
 ) {
     val navigator = LocalNavigator.current
 
+    val video = rememberVideoRows(searchQuery, state.isRefreshing)
     PullRefresh(
         refreshing = state.isRefreshing,
         onRefresh = onRefresh,
         enabled = !state.isLoading,
     ) {
         when {
-            state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
-            state.isEmpty -> {
+            state.isLoading && video.groups.isEmpty() -> LoadingScreen(Modifier.padding(contentPadding))
+            state.isEmpty && video.groups.isEmpty() && video.loading -> LoadingScreen(Modifier.padding(contentPadding))
+            state.isEmpty && video.groups.isEmpty() && video.failures.isEmpty() -> {
                 val msg = if (!searchQuery.isNullOrEmpty()) {
                     MR.strings.no_results_found
                 } else {
@@ -125,6 +127,7 @@ fun ExtensionScreen(
             }
             else -> {
                 ExtensionContent(
+                    video = video,
                     state = state,
                     contentPadding = contentPadding,
                     onLongClickItem = onLongClickItem,
@@ -145,6 +148,7 @@ fun ExtensionScreen(
 
 @Composable
 private fun ExtensionContent(
+    video: VideoRows,
     state: ExtensionsViewModel.State,
     contentPadding: PaddingValues,
     onLongClickItem: (Extension) -> Unit,
@@ -176,7 +180,16 @@ private fun ExtensionContent(
             }
         }
 
-        state.items.forEach { (header, items) ->
+        if (video.loading) item { androidx.compose.material3.LinearProgressIndicator() }
+        if (video.failures.isNotEmpty()) {
+            item {
+                Text("Could not refresh ${video.failures.joinToString()}", Modifier.padding(16.dp))
+            }
+        }
+        val headers = (state.items.keys + video.groups.keys).sortedBy { it is ExtensionUiModel.Header.Text }
+        headers.forEach { header ->
+            val manga = state.items[header].orEmpty()
+            val videos = video.groups[header].orEmpty()
             item(
                 contentType = "header",
                 key = "extensionHeader-${header.hashCode()}",
@@ -213,17 +226,17 @@ private fun ExtensionContent(
                 }
             }
 
-            items(
-                items = items,
-                contentType = { "item" },
-                key = { item ->
-                    when (item.extension) {
-                        is Extension.NotLoaded -> "extension-not-loaded-${item.hashCode()}"
-                        is Extension.Loaded -> "extension-loaded-${item.hashCode()}"
-                        is Extension.Available -> "extension-available-${item.hashCode()}"
-                    }
-                },
-            ) { item ->
+            val rows = (manga.map { ExtensionRow.Manga(it) } + videos.map { ExtensionRow.Video(it) })
+                .sortedWith(
+                    compareByDescending<ExtensionRow> { it.pkg in state.preferredExtensions }
+                        .thenBy { it.name.lowercase() },
+                )
+            items(rows, key = { it.key }) { row ->
+                if (row is ExtensionRow.Video) {
+                    VideoExtensionItem(row.value)
+                    return@items
+                }
+                val item = (row as ExtensionRow.Manga).value
                 val isPreferred = item.extension.pkgName in state.preferredExtensions
                 ExtensionItem(
                     modifier = Modifier.animateItem(),
@@ -755,4 +768,13 @@ fun PrivateExtensionUninstallDialog(
         },
         onDismissRequest = onDismissRequest,
     )
+}
+
+private sealed class ExtensionRow(val name: String, val pkg: String, val key: String) {
+    class Manga(val value: ExtensionUiModel.Item) : ExtensionRow(
+        value.extension.name,
+        value.extension.pkgName,
+        "manga-${value.hashCode()}",
+    )
+    class Video(val value: VideoRow) : ExtensionRow(value.name, value.pkg, "video-${value.pkg}")
 }

@@ -53,8 +53,8 @@ data class ExploreState(
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMorePages: Boolean = true,
+    val preferredIds: Set<Long> = emptySet(),
     val allItems: List<ExploreItem> = emptyList(),
-    val preferredItems: List<ExploreItem> = emptyList(),
     val availableSources: List<SourceFilterItem> = emptyList(),
     val searchQuery: String = "",
     val errorMessage: String? = null,
@@ -77,7 +77,7 @@ class ExploreViewModel(
 
     private var currentPage: Int = 1
     private var rotation = 0
-    private var lastRefreshAt = 0L
+    internal val videoFeed = ExploreVideos(viewModelScope)
     private var genreWeights = emptyMap<String, Double>()
     private var readTitles = emptySet<String>()
     private val seenTitles = mutableSetOf<String>()
@@ -86,10 +86,6 @@ class ExploreViewModel(
 
     init {
         loadExploreFeed()
-    }
-
-    fun refreshIfStale() {
-        if (android.os.SystemClock.elapsedRealtime() - lastRefreshAt >= 5 * 60_000L) refresh()
     }
 
     fun refresh() {
@@ -103,7 +99,6 @@ class ExploreViewModel(
     fun loadExploreFeed(isRefresh: Boolean = false) {
         if (isRefresh && (_state.value.isLoading || _state.value.isRefreshing || _state.value.isLoadingMore)) return
         viewModelScope.launch {
-            lastRefreshAt = android.os.SystemClock.elapsedRealtime()
             if (isRefresh) {
                 _state.update { it.copy(isRefreshing = true, errorMessage = null) }
             } else {
@@ -137,6 +132,12 @@ class ExploreViewModel(
                     .map { it.id }
                     .toSet()
 
+                _state.update {
+                    it.copy(
+                        preferredIds =
+                        preferredSourceIds + pinnedSources.mapNotNull { id -> id.toLongOrNull() },
+                    )
+                }
                 val onlineSources = sourceManager.getOnlineSources()
                     .filter { !it.isLocal() }
                     .filter { it.lang in enabledLanguages || it.lang == "all" }
@@ -148,7 +149,6 @@ class ExploreViewModel(
                             isLoading = false,
                             isRefreshing = false,
                             allItems = emptyList(),
-                            preferredItems = emptyList(),
                             availableSources = emptyList(),
                             errorMessage = "No extensions installed or enabled. " +
                                 "Install extensions to explore new titles.",
@@ -185,7 +185,6 @@ class ExploreViewModel(
                                 isLoading = false,
                                 isRefreshing = true,
                                 allItems = cached,
-                                preferredItems = cached.filter { item -> item.isPreferredSource },
                             )
                         }
                     }
@@ -256,7 +255,6 @@ class ExploreViewModel(
 
                 val ranked = rankItems(items, pageToFetch)
                 sourcePreferences.explorePreviewIds.set(ranked.take(24).map { it.manga.id })
-                val preferred = ranked.filter { it.isPreferredSource }
 
                 val sourceCounts = items.groupBy { it.sourceId }
                 val availableSources = sortedSources.mapNotNull { source ->
@@ -280,7 +278,6 @@ class ExploreViewModel(
                         isLoadingMore = false,
                         hasMorePages = true,
                         allItems = ranked,
-                        preferredItems = preferred,
                         availableSources = availableSources,
                         errorMessage = null,
                     )
@@ -406,7 +403,11 @@ class ExploreViewModel(
                 val affinity = item.manga.genreKeys().maxOfOrNull { genreWeights[it] ?: 0.0 } ?: 0.0
                 val libraryPenalty = if (normalizeTitle(item.manga.title) in readTitles) 3.0 else 0.0
                 item to (ln(1 + affinity) + random.nextDouble(from = 0.0, until = 3.0) - libraryPenalty)
-            }.sortedByDescending { it.second }.map { it.first }
+            }.sortedWith(
+                compareByDescending<Pair<ExploreItem, Double>> {
+                    it.first.isPreferredSource
+                }.thenByDescending { it.second },
+            ).map { it.first }
         }
 
     private fun Manga.genreKeys(): Set<String> =

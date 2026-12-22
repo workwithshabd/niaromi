@@ -257,6 +257,7 @@ fun CategoryListingScreen(
                 when (route) {
                     TopLevelRoute.Library -> resultEventBus.sendResult(LibrarySearchEvent(""))
                     TopLevelRoute.Explore -> resultEventBus.sendResult<TabEvent>(TabEvent.Explore)
+                    TopLevelRoute.Watch -> resultEventBus.sendResult<TabEvent>(TabEvent.Watch)
                     TopLevelRoute.More -> resultEventBus.sendResult<TabEvent>(TabEvent.More(toDownloads = false))
                 }
                 navigator.pop()

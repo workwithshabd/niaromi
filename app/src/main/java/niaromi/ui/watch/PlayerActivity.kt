@@ -1,0 +1,647 @@
+package niaromi.ui.watch
+
+import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.AttributeSet
+import android.util.Log
+import android.view.Gravity
+import android.view.SurfaceHolder
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import eu.kanade.tachiyomi.animesource.model.HttpServer
+import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import `is`.xyz.mpv.BaseMPVView
+import `is`.xyz.mpv.MPV
+import `is`.xyz.mpv.MPV.mpvEvent
+import `is`.xyz.mpv.MPVNode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import niaromi.R
+import niaromi.app.di.appGraph
+import niaromi.ui.base.activity.BaseActivity
+import java.io.File
+
+internal fun videoIntent(context: Context, uri: Uri, title: String? = null, video: Video? = null): Intent {
+    return Intent(context, PlayerActivity::class.java).setData(uri).apply {
+        putExtra("title", title)
+        if (video != null) {
+            putExtra("localServer", video.usesHttpServer())
+            putExtra(
+                "audio",
+                Bundle().apply {
+                    video.audioTracks.forEach { putString(it.url, it.lang) }
+                },
+            )
+            putExtra(
+                "options",
+                Bundle().apply {
+                    video.mpvArgs.filter {
+                        validPlayerOption(it.first, it.second)
+                    }.forEach { putString(it.first, it.second) }
+                },
+            )
+            putExtra(
+                "headers",
+                Bundle().apply {
+                    video.headers?.forEach { (name, value) -> putString(name, value) }
+                },
+            )
+            putExtra(
+                "subtitles",
+                Bundle().apply {
+                    video.subtitleTracks.forEach { putString(it.url, it.lang) }
+                },
+            )
+        }
+    }
+}
+
+class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
+    private lateinit var engine: MPV
+    private var server: HttpServer? = null
+    private val episode by lazy { intent.getStringExtra("episode") }
+
+    private fun startServer() {
+        val title = decodeTitle(requireNotNull(intent.getStringExtra("series")))
+        val extensions = AnimeExtensions(applicationContext)
+        val plugin = extensions.installed().first { it.pkg == title.pkg && extensions.trusted(it) }
+        val source = extensions.sources(plugin).first { it.id == title.sourceId } as AnimeHttpSource
+        val local = requireNotNull(source.createHttpServer())
+        server = local
+        local.start()
+        check(local.isRunning() && local.listeningPort > 0)
+    }
+
+    private fun streamUrl(raw: String): String {
+        val port = server?.listeningPort ?: return raw
+        return raw.replace(Regex("http://localhost:1(?![0-9])"), "http://127.0.0.1:$port")
+    }
+
+    private val audio by lazy { getSystemService(AudioManager::class.java)!! }
+    private val focus by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            .setOnAudioFocusChangeListener { if (it < 0) pauseForAudio() }
+            .build()
+    }
+    private val unplugged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = pauseForAudio()
+    }
+
+    private fun pauseForAudio() {
+        playing = false
+        updatePlayback()
+        showControls()
+    }
+
+    @Volatile private var issue: String? = null
+    override fun logMessage(prefix: String, level: Int, text: String) {
+        val reason = when {
+            "HTTP error" in text -> Regex("HTTP error [0-9]{3}").find(text)?.value ?: "HTTP error"
+            "timed out" in text -> "Network timeout"
+            "certificate" in text.lowercase() -> "Certificate error"
+            "resolve hostname" in text -> "Host unavailable"
+            else -> null
+        }
+        if (reason != null) {
+            issue = reason
+            Log.w("WatchMPV", reason)
+        }
+    }
+
+    init {
+        registerSecureActivity(this)
+    }
+
+    private val history by lazy { WatchHistory(this) }
+    private val uri get() = requireNotNull(intent.data)
+    private val titleText by lazy {
+        intent.getStringExtra("title") ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "Video"
+    }
+    private val root by lazy { FrameLayout(this) }
+    private val hud = PlayerHud()
+    private var waitingSince: Long? = null
+    private var bufferTarget = 8
+    private var surface: BaseMPVView? = null
+    private var descriptor: ParcelFileDescriptor? = null
+    private var position = 0L
+    private var playing = true
+    private var ready = false
+    private var resumed = false
+    private var ended = false
+    private val session by lazy { StreamSession.active?.takeIf { it.id == intent.getStringExtra("session") } }
+    private val qualityLabel = mutableStateOf<String?>(null)
+    private var switching = false
+    private var lastChange = SystemClock.elapsedRealtime()
+    private var fastSamples = 0
+    private var choosing = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        super.onCreate(savedInstanceState)
+        session?.let {
+            val current = it.intent(this, titleText)
+            intent.data = current.data
+            intent.putExtras(current)
+            qualityLabel.value = it.label
+        }
+        position = savedInstanceState?.getLong("position") ?: if (appGraph.basePreferences.incognitoMode.get()) {
+            0L
+        } else {
+            (
+                episode?.let { history.position(it) }
+                    ?: history.lastVideo()?.takeIf { it.uri == uri }?.position ?: 0
+                ).toLong()
+        }
+        playing = savedInstanceState?.getBoolean("playing") ?: true
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        buildControls()
+        setContentView(root)
+        lifecycleScope.launch {
+            val dir = File(filesDir, "mpv")
+            val path = try {
+                withContext(Dispatchers.IO) {
+                    dir.mkdirs()
+                    val target = File(dir, "cacert.pem")
+                    if (target.lastModified() < File(applicationInfo.sourceDir).lastModified()) {
+                        assets.open("cacert.pem").use { input -> target.outputStream().use { input.copyTo(it) } }
+                    }
+                    if (intent.getBooleanExtra("localServer", false)) startServer()
+                    when (uri.scheme) {
+                        "content" -> {
+                            val fd = requireNotNull(contentResolver.openFileDescriptor(uri, "r"))
+                            descriptor = fd
+                            "fd://${fd.fd}"
+                        }
+                        "https", "http" -> streamUrl(uri.toString())
+                        else -> error("Unsupported video")
+                    }
+                }
+            } catch (e: Exception) {
+                if (!isDestroyed) fail() else releaseInput()
+                return@launch
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val view = layoutInflater.inflate(R.layout.watch_surface, root, false) as WatchSurface
+            engine = MPV(this@PlayerActivity) {
+                it.setOptionString("config-dir", dir.path)
+                it.setOptionString("gpu-shader-cache-dir", cacheDir.path)
+                it.setOptionString("config", "no")
+            }
+            configure(dir)
+            view.mpv = engine
+            view.initialPath = path
+            surface = view
+            engine.addObserver(this@PlayerActivity)
+            engine.addLogObserver(this@PlayerActivity)
+            root.addView(view, 0)
+            updatePlayback()
+            root.post(refresh)
+        }
+    }
+
+    private fun configure(dir: File) {
+        fun option(name: String, value: String) {
+            engine.setOptionString(name, value)
+        }
+        option("profile", "fast")
+        option("vo", "gpu")
+        option("idle", "yes")
+        option("hwdec", "mediacodec,mediacodec-copy")
+        option("sub-font", "sans-serif")
+        option("sub-use-margins", "no")
+        option("sub-scale-by-window", "no")
+        option("ytdl", "no")
+        option("tls-verify", "yes")
+        option("tls-ca-file", File(dir, "cacert.pem").path)
+        option("slang", "en,eng")
+        option("sub-auto", "no")
+        option("cache", "auto")
+        option("cache-secs", "90")
+        val cap = if (Build.VERSION.SDK_INT >= 27) "64MiB" else "32MiB"
+        option("demuxer-max-bytes", cap)
+        option("demuxer-max-back-bytes", cap)
+        option("cache-pause-initial", "yes")
+        option("cache-pause-wait", bufferTarget.toString())
+        option("network-timeout", "20")
+        if (uri.scheme != "content") option("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
+        intent.getBundleExtra("options")?.let { options ->
+            for (key in options.keySet()) option(key, options.getString(key).orEmpty())
+        }
+        if (position > 0) option("start", (position / 1000.0).toString())
+        intent.getBundleExtra("headers")?.let { headers ->
+            val fields = headers.keySet().mapNotNull { key ->
+                val value = headers.getString(key) ?: return@mapNotNull null
+                if (key.equals("User-Agent", true)) {
+                    option("user-agent", value)
+                    null
+                } else {
+                    "$key: ${value.replace(",", "\\,")}"
+                }
+            }
+            option("http-header-fields", fields.joinToString(","))
+        }
+    }
+
+    private fun showControls() = hud.show()
+
+    private fun buildControls() {
+        root.setBackgroundColor(Color.BLACK)
+        root.addView(
+            androidx.compose.ui.platform.ComposeView(this).apply {
+                setContent {
+                    PlayerOverlay(
+                        hud, titleText, qualityLabel.value, ::chooseQuality, { finish() },
+                        {
+                            playing = !playing
+                            updatePlayback()
+                        },
+                        { seconds ->
+                            if (ready) {
+                                hud.seconds = seconds
+                                engine.command("seek", seconds.toString(), "absolute")
+                            }
+                        },
+                        { if (ready) tracks(false) }, { if (ready) tracks(true) },
+                        { if (ready) playbackOptions() }, {
+                            saveTime()
+                            recreate()
+                        },
+                    )
+                }
+            },
+            FrameLayout.LayoutParams(-1, -1),
+        )
+    }
+
+    private fun chooseQuality() {
+        val streams = session ?: return
+        if (switching || choosing) return
+        choosing = true
+        val labels = listOf("Auto · adjust to network") + streams.choices.map {
+            it.videoTitle.ifBlank { if (it.height > 0) "${it.height}p" else "Original" }
+        }
+        val checked = if (streams.automatic) 0 else 1 + streams.choices.indexOf(streams.selected)
+        AlertDialog.Builder(this).setTitle("Video quality")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, index ->
+                dialog.dismiss()
+                streams.automatic = index == 0
+                qualityLabel.value = streams.label
+                val target = if (index == 0) {
+                    streams.adaptiveChoice(networkKbps(this), streams.selected.requiredKbps > networkKbps(this))
+                } else {
+                    streams.choices[index - 1]
+                }
+                if (target != null && target !== streams.selected) changeQuality(target)
+            }.setOnDismissListener { choosing = false }.show()
+    }
+
+    private fun changeQuality(target: Video) {
+        val streams = session ?: return
+        if (switching || isFinishing) return
+        switching = true
+        lastChange = SystemClock.elapsedRealtime()
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { streams.switchTo(target) }
+                saveTime()
+                recreate()
+            } catch (_: Exception) {
+                coroutineContext.ensureActive()
+                switching = false
+                Toast.makeText(this@PlayerActivity, "Quality unavailable", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun adapt(now: Long, stalledMs: Long) {
+        val streams = session ?: return
+        if (!streams.automatic || switching || choosing || !playing || !resumed) return
+        val age = now - lastChange
+        if (stalledMs >= 5000 && age >= 10000) {
+            streams.adaptiveChoice(0, true)?.let(::changeQuality)
+            return
+        }
+        if (!ready || hud.waiting || hud.buffered - hud.seconds < 15) {
+            fastSamples = 0
+            return
+        }
+        val kbps = (engine.getPropertyDouble("cache-speed") ?: 0.0).div(125).toInt()
+        val higher = streams.adaptiveChoice(kbps, false)
+        fastSamples = if (higher == null) 0 else fastSamples + 1
+        if (higher != null && age >= 30000 && fastSamples >= 6) changeQuality(higher)
+    }
+
+    private fun playbackOptions() {
+        val names = arrayOf("Speed", "Subtitle size", "Subtitle delay", "Audio delay", "Video fit")
+        AlertDialog.Builder(this).setTitle("Playback").setItems(names) { _, index ->
+            when (index) {
+                0 -> adjust(names[index], "speed", listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0), "×")
+                1 -> adjust(names[index], "sub-scale", listOf(0.75, 1.0, 1.25, 1.5, 2.0), "×")
+                2, 3 -> adjust(
+                    names[index],
+                    if (index == 2) "sub-delay" else "audio-delay",
+                    (-8..8).map {
+                        it / 4.0
+                    },
+                    " s",
+                )
+                else -> AlertDialog.Builder(this).setTitle(names[index])
+                    .setItems(arrayOf("Fit", "Fill")) { _, choice ->
+                        engine.setPropertyDouble("panscan", choice.toDouble())
+                    }.show()
+            }
+        }.show()
+    }
+
+    private fun adjust(title: String, property: String, values: List<Double>, unit: String) {
+        val selected = values.indexOf(engine.getPropertyDouble(property))
+        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(
+            values.map { "$it$unit" }.toTypedArray(),
+            selected,
+        ) { dialog, index ->
+            engine.setPropertyDouble(property, values[index])
+            dialog.dismiss()
+        }.show()
+    }
+
+    private fun tracks(subs: Boolean) {
+        val type = if (subs) "sub" else "audio"
+        val property = if (subs) "sid" else "aid"
+        val tracks = mutableListOf("no" to "Off")
+        repeat(engine.getPropertyInt("track-list/count") ?: 0) { index ->
+            val key = "track-list/$index"
+            if (engine.getPropertyString("$key/type") == type) {
+                val id = engine.getPropertyString("$key/id") ?: return@repeat
+                val label = engine.getPropertyString("$key/title")
+                    ?: engine.getPropertyString("$key/lang") ?: "Track $id"
+                tracks.add(id to label)
+            }
+        }
+        if (tracks.size == 1) {
+            Toast.makeText(
+                this,
+                if (subs) "No selectable subtitles. Text in the picture cannot be changed." else "No audio tracks",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val current = engine.getPropertyString(property)
+        AlertDialog.Builder(this).setTitle(if (subs) "Subtitles" else "Audio")
+            .setSingleChoiceItems(
+                tracks.map { it.second }.toTypedArray(),
+                tracks.indexOfFirst { it.first == current },
+            ) { dialog, index ->
+                engine.setPropertyString(property, tracks[index].first)
+                dialog.dismiss()
+            }.show()
+    }
+
+    private fun addTracks(subs: Boolean) {
+        val tracks = intent.getBundleExtra(if (subs) "subtitles" else "audio") ?: return
+        val urls = tracks.keySet().filter { Uri.parse(it).scheme in listOf("http", "https") }
+        val preferred = if (subs) {
+            urls.firstOrNull {
+                tracks.getString(it).orEmpty().lowercase().substringBefore('-').substringBefore(' ') in
+                    listOf("en", "eng", "english")
+            } ?: urls.firstOrNull()
+        } else {
+            urls.firstOrNull()?.takeIf { engine.getPropertyInt("aid") == null }
+        }
+        urls.forEach { url ->
+            engine.command(
+                if (subs) "sub-add" else "audio-add",
+                streamUrl(url),
+                if (url == preferred) "select" else "auto",
+                tracks.getString(url).orEmpty(),
+            )
+        }
+    }
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            if (surface == null) return
+            if (ready) {
+                saveTime()
+                hud.seconds = (position / 1000).toInt()
+                hud.duration = engine.getPropertyInt("duration") ?: 0
+                hud.buffered = hud.seconds + (engine.getPropertyInt("demuxer-cache-duration") ?: 0)
+                hud.waiting = engine.getPropertyBoolean("paused-for-cache") == true
+            }
+            val waiting = resumed && playing && hud.waiting && uri.scheme != "content"
+            val now = SystemClock.elapsedRealtime()
+            waitingSince = if (waiting) waitingSince ?: now else null
+            val elapsed = now - (waitingSince ?: now)
+            adapt(now, elapsed)
+            hud.retry = elapsed >= 20000L
+            val target = bufferSeconds(elapsed)
+            if (bufferTarget != target && ready) {
+                engine.setPropertyDouble("cache-pause-wait", target.toDouble())
+                bufferTarget = target
+            }
+            root.postDelayed(this, 500)
+        }
+    }
+
+    private fun saveTime() {
+        if (ready && !ended) engine.getPropertyDouble("time-pos")?.let { position = (it * 1000).toLong() }
+    }
+
+    private fun fail() {
+        Toast.makeText(this, (issue ?: "Unable to play video") + ". Try another stream.", Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    override fun event(eventId: Int, data: MPVNode) {
+        root.post {
+            if (surface == null || isFinishing) return@post
+            when (eventId) {
+                mpvEvent.MPV_EVENT_FILE_LOADED -> {
+                    ready = true
+                    issue = null
+                    addTracks(true)
+                    addTracks(false)
+                    showControls()
+                }
+                mpvEvent.MPV_EVENT_END_FILE -> {
+                    if (!ready || data["file_error"] != null) {
+                        fail()
+                    } else {
+                        ended = true
+                        position = 0
+                        finish()
+                    }
+                }
+            }
+        }
+    }
+    override fun eventProperty(property: String) = Unit
+    override fun eventProperty(property: String, value: Long) = Unit
+    override fun eventProperty(property: String, value: Double) = Unit
+    override fun eventProperty(property: String, value: Boolean) = Unit
+    override fun eventProperty(property: String, value: String) = Unit
+    override fun eventProperty(property: String, value: MPVNode) = Unit
+
+    private fun updatePlayback() {
+        if (surface == null) return
+        if (resumed && playing) {
+            playing = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            audio.abandonAudioFocusRequest(focus)
+        }
+        val active = resumed && playing
+        root.keepScreenOn = active
+        hud.playing = playing
+        engine.setPropertyBoolean("pause", !active)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ContextCompat.registerReceiver(
+            this,
+            unplugged,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        resumed = true
+        updatePlayback()
+    }
+
+    override fun onPause() {
+        unregisterReceiver(unplugged)
+        resumed = false
+        updatePlayback()
+        saveTime()
+        if (ready &&
+            !appGraph.basePreferences.incognitoMode.get()
+        ) {
+            if (ended) {
+                episode?.let { key ->
+                    history.setWatched(key, true)
+                    if (appGraph.trackPreferences.autoUpdateTrack.get()) {
+                        intent.getStringExtra("series")?.let { series ->
+                            AnimeProgressWorker.enqueue(
+                                this,
+                                decodeTitle(series).key,
+                                intent.getIntExtra("episodeNumber", 0),
+                            )
+                        }
+                    }
+                }
+            }
+            history.save(
+                WatchedVideo(
+                    uri,
+                    titleText,
+                    position.toInt(),
+                    episode,
+                    intent.getStringExtra("series"),
+                    intent.getStringExtra("quality"),
+                ),
+            )
+        }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && session === StreamSession.active) StreamSession.active = null
+        root.removeCallbacks(refresh)
+        surface?.let {
+            surface = null
+            engine.removeObserver(this)
+            engine.removeLogObserver(this)
+            it.mpv = null
+            engine.close()
+        }
+        releaseInput()
+        super.onDestroy()
+    }
+
+    private fun releaseInput() {
+        server?.stop()
+        server = null
+        descriptor?.close()
+        descriptor = null
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("position", position)
+        outState.putBoolean("playing", playing)
+        super.onSaveInstanceState(outState)
+    }
+}
+
+internal class WatchSurface(context: Context, attrs: AttributeSet) : BaseMPVView(context, attrs) {
+    var initialPath: String? = null
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        super.surfaceCreated(holder)
+        initialPath?.let {
+            mpv?.command("loadfile", it, "replace")
+            initialPath = null
+        }
+    }
+}
+
+internal fun validPlayerOption(key: String, value: String): Boolean {
+    if (value.any { it.isISOControl() }) return false
+    return when (key) {
+        "user-agent", "referrer", "alang", "slang", "http-header-fields", "demuxer-lavf-format" -> true
+        "audio-delay", "sub-delay", "sub-scale", "speed", "video-aspect-override",
+        "hls-bitrate", "network-timeout",
+        -> value.toDoubleOrNull()?.isFinite() == true
+        "cache", "cache-pause", "http-persistent", "http-reconnect", "correct-pts" -> value in listOf(
+            "auto",
+            "yes",
+            "no",
+        )
+        "demuxer-lavf-o" -> value.split(',').all {
+            it.substringAfter('=', "").toIntOrNull() != null &&
+                it.substringBefore('=') in listOf(
+                    "reconnect",
+                    "reconnect_streamed",
+                    "reconnect_delay_max",
+                    "reconnect_on_network_error",
+                    "http_persistent",
+                    "http_multiple",
+                    "live_start_index",
+                    "seekable",
+                )
+        }
+        else -> false
+    }
+}
+
+// Keep read-ahead independent of the amount required to restart after a long stall.
+internal fun bufferSeconds(waitMs: Long): Int = if (waitMs >= 12000L) 4 else 8

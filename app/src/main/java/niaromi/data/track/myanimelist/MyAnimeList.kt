@@ -39,6 +39,7 @@ class MyAnimeList(
     }
 
     private val interceptor by lazy { MyAnimeListInterceptor(this, json) }
+    internal val animeClient get() = api.authClient
     private val api by lazy { MyAnimeListApi(id, client, interceptor, json) }
 
     override val supportsReadingDates: Boolean = true

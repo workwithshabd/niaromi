@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import niaromi.app.di.appGraph
 import niaromi.domain.manga.model.Manga
 import niaromi.icons.materialsymbols.MaterialSymbols
+import niaromi.icons.materialsymbols.rounded.Book
 import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.util.collectAsState
@@ -60,7 +61,7 @@ class ResumeReadingHandler(
     private val scope: CoroutineScope,
     private val unavailableMessage: String,
     val resumeActionPrefix: String,
-    val playPainter: Painter,
+    val bookPainter: Painter,
     val buttonColor: Color,
     val iconColorFilter: ColorFilter,
 ) {
@@ -96,17 +97,17 @@ fun rememberResumeReadingHandler(): ResumeReadingHandler {
     val scope = rememberCoroutineScope()
     val unavailableMessage = stringResource(MR.strings.no_chapters_error)
     val resumePrefix = stringResource(MR.strings.action_resume)
-    val playPainter = rememberVectorPainter(MaterialSymbols.RoundedFilled.PlayArrow)
+    val bookPainter = rememberVectorPainter(MaterialSymbols.Rounded.Book)
     val buttonColor = MaterialTheme.colorScheme.primary
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val iconColorFilter = remember(onPrimary) { ColorFilter.tint(onPrimary) }
-    return remember(context, scope, unavailableMessage, resumePrefix, playPainter, buttonColor, iconColorFilter) {
+    return remember(context, scope, unavailableMessage, resumePrefix, bookPainter, buttonColor, iconColorFilter) {
         ResumeReadingHandler(
             context,
             scope,
             unavailableMessage,
             resumePrefix,
-            playPainter,
+            bookPainter,
             buttonColor,
             iconColorFilter,
         )
@@ -169,21 +170,23 @@ internal fun BoxScope.ChapterCounts(
     unreadBg: Color = MaterialTheme.colorScheme.tertiary,
     unreadFg: Color = MaterialTheme.colorScheme.onTertiary,
     fontSize: TextUnit = MaterialTheme.typography.bodySmall.fontSize,
+    episodes: Boolean = false,
 ) {
+    val unit = if (episodes) "episodes" else "chapters"
     if (total == null && unread == null && updated == null) return
     val unreadBgArgb = unreadBg.toArgb()
     val unreadFgArgb = unreadFg.toArgb()
     Canvas(
         Modifier.matchParentSize().semantics {
             contentDescription = buildString {
-                total?.let { append(it).append(" total chapters") }
+                total?.let { append(it).append(" total $unit") }
                 updated?.let {
                     if (isNotEmpty()) append(", ")
-                    append(it).append(" updated chapters")
+                    append(it).append(" updated $unit")
                 }
                 unread?.let {
                     if (isNotEmpty()) append(", ")
-                    append(it).append(" unread chapters")
+                    append(it).append(" ${if (episodes) "unwatched" else "unread"} $unit")
                 }
             }
         },
@@ -226,22 +229,46 @@ private fun ResumeReadingButton(
     modifier: Modifier,
     handler: ResumeReadingHandler = rememberResumeReadingHandler(),
 ) {
+    TitleActionButton(mangaTitle, modifier, handler, handler.bookPainter) {
+        handler.resume(mangaId, mangaTitle, sourceId)
+    }
+}
+
+@Composable
+internal fun TitlePlayButton(
+    title: String,
+    modifier: Modifier = Modifier,
+    handler: ResumeReadingHandler = rememberResumeReadingHandler(),
+    onClick: () -> Unit,
+) {
+    val play = rememberVectorPainter(MaterialSymbols.RoundedFilled.PlayArrow)
+    TitleActionButton(title, modifier, handler, play, onClick)
+}
+
+@Composable
+private fun TitleActionButton(
+    title: String,
+    modifier: Modifier,
+    handler: ResumeReadingHandler,
+    icon: Painter,
+    onClick: () -> Unit,
+) {
     Box(
         modifier = modifier
             .padding(4.dp)
             .size(26.dp)
             .semantics {
-                contentDescription = "${handler.resumeActionPrefix} $mangaTitle"
+                contentDescription = "${handler.resumeActionPrefix} $title"
             }
             .clickable(role = Role.Button) {
-                handler.resume(mangaId, mangaTitle, sourceId)
+                onClick()
             }
             .drawBehind {
                 drawCircle(handler.buttonColor)
                 val iconPx = 18.dp.toPx()
                 val inset = (size.width - iconPx) * 0.5f
                 translate(left = inset, top = (size.height - iconPx) * 0.5f) {
-                    with(handler.playPainter) {
+                    with(icon) {
                         draw(Size(iconPx, iconPx), colorFilter = handler.iconColorFilter)
                     }
                 }

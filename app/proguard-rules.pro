@@ -87,3 +87,5 @@
     public <init>();
     public void destroy();
 }
+
+-keep class is.xyz.mpv.** { *; }

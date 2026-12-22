@@ -104,14 +104,100 @@ fun DiscoveryHomePager(
         listOf(DiscoveryCategorySection(0L, "All titles", allTitles)) +
             browsable.filter { it.id < 0L } + browsable.filter { it.id > 0L }
     }
+    val libraryPreferences = LocalContext.current.appGraph.libraryPreferences
+    val separateSort by libraryPreferences.categorizedDisplaySettings.collectAsState()
+    val density = LocalDensity.current
+    val resumeHandler = rememberResumeReadingHandler()
+    val showUpdatesCount by libraryPreferences.newShowUpdatesCount.collectAsState()
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val cardTitleStyle = remember(typography.labelMedium, colorScheme.onBackground) {
+        typography.labelMedium.copy(
+            fontWeight = FontWeight.Medium,
+            color = colorScheme.onBackground,
+        )
+    }
+    val cardTitleLineHeight = cardTitleStyle.lineHeight.takeUnless { it.isUnspecified } ?: 16.sp
+    val cardMinTitleHeight = with(density) { (cardTitleLineHeight * 2).toDp() }
+    val badgeUnreadBg = colorScheme.tertiary
+    val badgeUnreadFg = colorScheme.onTertiary
+    val badgeFontSize = typography.bodySmall.fontSize
+
+    HomeShelves(
+        pages = remember(pages) { pages.map { HomeShelf(it.id, it.name, it.items) } },
+        refreshState = refreshState,
+        modifier = modifier,
+        onSectionChanged = onSectionChanged,
+        itemKey = { it.id },
+        sorted = { section ->
+            val page = if (separateSort && section.id > 0) {
+                val preference = remember(section.id) { libraryPreferences.discoverySortFor(section.id) }
+                val sort by preference.collectAsState()
+                remember(section, sort) {
+                    section.copy(items = sortDiscoveryTitles(section.items, sort, section.id))
+                }
+            } else {
+                section
+            }
+            page
+        },
+        summary = {
+            LatestChaptersSummary(
+                updates = latestUpdates,
+                showUpdatesCount = showUpdatesCount,
+                resumeHandler = resumeHandler,
+                onClickManga = { onClickManga(it, LATEST_CHAPTERS_SECTION_ID, "Latest Chapters") },
+                onOpen = onLatestChapters,
+            )
+        },
+        empty = {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                Text("No titles here", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row {
+                    TextButton(onClick = onSearchSources) { Text("Search extensions") }
+                    TextButton(onClick = onGettingStarted) { Text("Getting started") }
+                }
+            }
+        },
+        card = { item, page, cardModifier ->
+            EditorialMangaCard(
+                item = item,
+                modifier = cardModifier,
+                onClick = { onClickManga(item.id, page.id, page.name) },
+                resumeHandler = resumeHandler,
+                titleStyle = cardTitleStyle,
+                minTitleHeight = cardMinTitleHeight,
+                badgeUnreadBg = badgeUnreadBg,
+                badgeUnreadFg = badgeUnreadFg,
+                badgeFontSize = badgeFontSize,
+            )
+        },
+    )
+}
+
+internal data class HomeShelf<T>(val id: Long, val name: String, val items: List<T>)
+
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal fun <T> HomeShelves(
+    pages: List<HomeShelf<T>>,
+    refreshState: SpringRefreshState,
+    itemKey: (T) -> Any,
+    summary: @Composable () -> Unit,
+    empty: @Composable () -> Unit,
+    card: @Composable (T, HomeShelf<T>, Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    onSectionChanged: (Long) -> Unit = {},
+    sorted: @Composable (HomeShelf<T>) -> HomeShelf<T> = { it },
+    collectionLabel: String = "Collections",
+    countLabel: String = "Collection",
+) {
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
     val panel = MaterialTheme.colorScheme.surface
     val pull by rememberRefreshPull(refreshState)
     val selectedPage = pages[pager.currentPage.coerceIn(pages.indices)]
     LaunchedEffect(selectedPage.id) { onSectionChanged(selectedPage.id) }
-    val libraryPreferences = LocalContext.current.appGraph.libraryPreferences
-    val separateSort by libraryPreferences.categorizedDisplaySettings.collectAsState()
     var sectionMenuOpen by remember { mutableStateOf(false) }
     var collapsed by remember { mutableFloatStateOf(0f) }
     var collapseAnimation by remember { mutableStateOf<Job?>(null) }
@@ -128,21 +214,6 @@ fun DiscoveryHomePager(
     val searchHeaderPx = with(density) { SearchHeaderHeight.roundToPx() }
     val maxHeroPx = with(density) { 294.dp.roundToPx() }
     var heroPixels by remember { mutableFloatStateOf(1f) }
-    val resumeHandler = rememberResumeReadingHandler()
-    val showUpdatesCount by libraryPreferences.newShowUpdatesCount.collectAsState()
-    val colorScheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val cardTitleStyle = remember(typography.labelMedium, colorScheme.onBackground) {
-        typography.labelMedium.copy(
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onBackground,
-        )
-    }
-    val cardTitleLineHeight = cardTitleStyle.lineHeight.takeUnless { it.isUnspecified } ?: 16.sp
-    val cardMinTitleHeight = with(density) { (cardTitleLineHeight * 2).toDp() }
-    val badgeUnreadBg = colorScheme.tertiary
-    val badgeUnreadFg = colorScheme.onTertiary
-    val badgeFontSize = typography.bodySmall.fontSize
     val movePanel = remember {
         move@{ pixels: Float ->
             if (pixels == 0f) return@move 0f
@@ -188,13 +259,7 @@ fun DiscoveryHomePager(
                 color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
-                LatestChaptersSummary(
-                    updates = latestUpdates,
-                    showUpdatesCount = showUpdatesCount,
-                    resumeHandler = resumeHandler,
-                    onClickManga = { onClickManga(it, LATEST_CHAPTERS_SECTION_ID, "Latest Chapters") },
-                    onOpen = onLatestChapters,
-                )
+                summary()
             }
 
             Column(
@@ -233,7 +298,7 @@ fun DiscoveryHomePager(
                                     (index == 1 || (pages[index - 1].id > 0L) != isCollection)
                                 if (isFirstInGroup) {
                                     Text(
-                                        text = if (isCollection) "Collections" else "Genres",
+                                        text = if (isCollection) collectionLabel else "Genres",
                                         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
@@ -265,15 +330,7 @@ fun DiscoveryHomePager(
                     modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                 ) { index ->
                     val section = pages.getOrNull(index) ?: return@HorizontalPager
-                    val page = if (separateSort && section.id > 0) {
-                        val preference = remember(section.id) { libraryPreferences.discoverySortFor(section.id) }
-                        val sort by preference.collectAsState()
-                        remember(section, sort) {
-                            section.copy(items = sortDiscoveryTitles(section.items, sort, section.id))
-                        }
-                    } else {
-                        section
-                    }
+                    val page = sorted(section)
                     val featured = remember(page.items) { page.items.take(4).takeIf { it.size == 4 }.orEmpty() }
                     // The panel resets on return from a title. Do not restore a scrolled list into an expanded panel.
                     val titles = remember(page.navigationKey()) {
@@ -300,7 +357,7 @@ fun DiscoveryHomePager(
                                 ) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            if (page.id > 0L) "Collection" else "From your library",
+                                            if (page.id > 0L) countLabel else "From your library",
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -315,17 +372,7 @@ fun DiscoveryHomePager(
                                         featured.chunked(2).forEach { covers ->
                                             Row(horizontalArrangement = Arrangement.spacedBy(HOME_GRID_GAP)) {
                                                 covers.forEach { item ->
-                                                    EditorialMangaCard(
-                                                        item = item,
-                                                        modifier = Modifier.weight(1f),
-                                                        onClick = { onClickManga(item.id, page.id, page.name) },
-                                                        resumeHandler = resumeHandler,
-                                                        titleStyle = cardTitleStyle,
-                                                        minTitleHeight = cardMinTitleHeight,
-                                                        badgeUnreadBg = badgeUnreadBg,
-                                                        badgeUnreadFg = badgeUnreadFg,
-                                                        badgeFontSize = badgeFontSize,
-                                                    )
+                                                    card(item, page, Modifier.weight(1f))
                                                 }
                                             }
                                         }
@@ -335,32 +382,16 @@ fun DiscoveryHomePager(
                         }
                         if (page.items.isEmpty()) {
                             item(key = "empty", contentType = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                                Column(Modifier.padding(vertical = 8.dp)) {
-                                    Text("No titles here", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Row {
-                                        TextButton(onClick = onSearchSources) { Text("Search extensions") }
-                                        TextButton(onClick = onGettingStarted) { Text("Getting started") }
-                                    }
-                                }
+                                empty()
                             }
                         }
                         items(
                             count = page.items.size - featured.size,
-                            key = { page.items[it + featured.size].id },
+                            key = { itemKey(page.items[it + featured.size]) },
                             contentType = { "grid_title" },
                         ) { indexInGrid ->
                             val item = page.items[indexInGrid + featured.size]
-                            EditorialMangaCard(
-                                item = item,
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                onClick = { onClickManga(item.id, page.id, page.name) },
-                                resumeHandler = resumeHandler,
-                                titleStyle = cardTitleStyle,
-                                minTitleHeight = cardMinTitleHeight,
-                                badgeUnreadBg = badgeUnreadBg,
-                                badgeUnreadFg = badgeUnreadFg,
-                                badgeFontSize = badgeFontSize,
-                            )
+                            card(item, page, Modifier.padding(vertical = 8.dp))
                         }
                     }
                 }
@@ -388,7 +419,7 @@ private const val HOME_GRID_COLUMNS = 4
 private val HOME_GRID_GAP = 8.dp
 private val PanelShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
-private fun DiscoveryCategorySection.navigationKey(): String =
+private fun HomeShelf<*>.navigationKey(): String =
     if (id < NO_GENRE_SECTION_ID) "genre:$name" else "section:$id"
 
 @Composable
@@ -400,22 +431,50 @@ private fun LatestChaptersSummary(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    LatestUpdatesSummary(
+        updates = updates,
+        itemKey = { it.update.mangaId },
+        title = { it.update.mangaTitle },
+        cover = { it.update.coverData },
+        open = { onClickManga(it.update.mangaId) },
+        onOpen = onOpen,
+        modifier = modifier,
+    ) { chapters ->
+        LatestChapterActions(first = chapters, showUpdatesCount = showUpdatesCount, handler = resumeHandler)
+    }
+}
+
+@Composable
+internal fun <T> LatestUpdatesSummary(
+    updates: List<T>,
+    itemKey: (T) -> Any,
+    title: (T) -> String,
+    cover: (T) -> Any?,
+    open: (T) -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable androidx.compose.foundation.layout.BoxScope.(T) -> Unit,
+) {
     val buttonColors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)
     val covers = rememberLazyListState()
     val preview = remember(updates) {
         updates.take(HOME_PREVIEW_SIZE)
     }
-    LaunchedEffect(preview.firstOrNull()?.update?.mangaId) {
+    LaunchedEffect(preview.firstOrNull()?.let(itemKey)) {
         covers.scrollToItem(0)
     }
+    val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
     Column(
-        modifier = modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(
+            top = if (short) 4.dp else 20.dp,
+            bottom = if (short) 0.dp else 10.dp,
+        ),
         verticalArrangement = Arrangement.Top,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             val titleHeight = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
             val coverWidth = (maxWidth / 3.65f).coerceAtMost(118.dp)
-                .coerceAtMost((maxHeight - titleHeight - 4.dp) * 2f / 3f)
+                .coerceAtMost((maxHeight - (if (short) 0.dp else titleHeight + 4.dp)) * 2f / 3f)
             if (coverWidth >= 32.dp) {
                 LazyRow(
                     state = covers,
@@ -424,41 +483,38 @@ private fun LatestChaptersSummary(
                 ) {
                     items(
                         items = preview,
-                        key = { it.update.mangaId },
+                        key = itemKey,
                         contentType = { "latest_title" },
-                    ) { chapters ->
-                        val title = chapters.update
+                    ) { item ->
                         Column(Modifier.width(coverWidth)) {
                             Box {
                                 MangaCover.Book(
-                                    data = title.coverData,
+                                    data = cover(item),
                                     animateCover = false,
                                     modifier = Modifier.fillMaxWidth(),
-                                    contentDescription = title.mangaTitle,
+                                    contentDescription = title(item),
                                     shape = RoundedCornerShape(10.dp),
-                                    onClick = { onClickManga(title.mangaId) },
+                                    onClick = { open(item) },
                                     contentScale = ContentScale.Crop,
                                 )
-                                LatestChapterActions(
-                                    first = chapters,
-                                    showUpdatesCount = showUpdatesCount,
-                                    handler = resumeHandler,
+                                actions(item)
+                            }
+                            if (!short) {
+                                Text(
+                                    text = title(item),
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = title.mangaTitle,
-                                modifier = Modifier.padding(top = 4.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
             }
         }
         TextButton(onClick = onOpen, modifier = Modifier.padding(start = 12.dp), colors = buttonColors) {
-            Text("View Latest Chapters")
+            Text("View all updates")
         }
     }
 }

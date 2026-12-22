@@ -50,7 +50,7 @@ import niaromi.domain.library.service.LibraryPreferences
 import niaromi.domain.manga.model.Manga
 import niaromi.domain.source.model.StubSource
 import niaromi.icons.materialsymbols.MaterialSymbols
-import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
+import niaromi.icons.materialsymbols.rounded.Book
 import niaromi.presentation.components.relativeDateText
 import niaromi.presentation.core.components.TwoPanelBox
 import niaromi.presentation.core.components.VerticalFastScroller
@@ -344,7 +344,7 @@ private fun MangaScreenLargeImpl(
                         ),
                     )
                 },
-                icon = { Icon(imageVector = MaterialSymbols.RoundedFilled.PlayArrow, contentDescription = null) },
+                icon = { Icon(imageVector = MaterialSymbols.Rounded.Book, contentDescription = null) },
                 onClick = onContinueReading,
                 expanded = chapterListState.shouldExpandFAB(),
                 modifier = Modifier.animateFloatingActionButton(

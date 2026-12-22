@@ -227,6 +227,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     override fun onStart(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStart(this)
+        if (niaromi.ui.watch.AnimeExtensions.snapshot == null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { niaromi.ui.watch.AnimeExtensions(this@App).installed() }
+                    .onFailure { logcat(LogPriority.ERROR, it) }
+            }
+        }
         restartForegroundUpdateLoop()
     }
 
@@ -286,6 +292,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
         foregroundUpdateJob = scope.launch(Dispatchers.IO) {
             val wm = workManager
+            niaromi.ui.watch.EpisodeUpdateWorker.schedule(this@App)
             var firstPass = true
             while (isActive) {
                 val whileOpen = libraryPreferences.autoUpdateWhileOpen.get()

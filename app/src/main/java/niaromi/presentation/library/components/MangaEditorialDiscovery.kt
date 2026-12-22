@@ -370,6 +370,31 @@ fun EditorialMangaCard(
     badgeUnreadFg: Color = MaterialTheme.colorScheme.onTertiary,
     badgeFontSize: androidx.compose.ui.unit.TextUnit = MaterialTheme.typography.bodySmall.fontSize,
 ) {
+    EditorialTitleCard(item.manga.title, item.manga.asMangaCover(), onClick, modifier, titleStyle, minTitleHeight) {
+        ChapterCounts(
+            total = item.totalChapters,
+            unread = item.unreadCount,
+            unreadBg = badgeUnreadBg,
+            unreadFg = badgeUnreadFg,
+            fontSize = badgeFontSize,
+        )
+        ResumeReadingButton(item.manga, Modifier.align(Alignment.BottomEnd), handler = resumeHandler)
+    }
+}
+
+@Composable
+internal fun EditorialTitleCard(
+    title: String,
+    cover: Any?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    titleStyle: TextStyle = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = FontWeight.Medium,
+        color = EditorialText,
+    ),
+    minTitleHeight: Dp = 32.dp,
+    overlay: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
     Column(
         horizontalAlignment = Alignment.Start,
         modifier = modifier.clickable(onClick = onClick),
@@ -380,24 +405,17 @@ fun EditorialMangaCard(
                 .aspectRatio(0.7f),
         ) {
             MangaCover.Book(
-                data = item.manga.asMangaCover(),
+                data = cover,
                 modifier = Modifier.matchParentSize(),
                 shape = CardCoverShape,
                 animateCover = false,
                 applyAspectRatio = false,
             )
-            ChapterCounts(
-                total = item.totalChapters,
-                unread = item.unreadCount,
-                unreadBg = badgeUnreadBg,
-                unreadFg = badgeUnreadFg,
-                fontSize = badgeFontSize,
-            )
-            ResumeReadingButton(item.manga, Modifier.align(Alignment.BottomEnd), handler = resumeHandler)
+            overlay()
         }
 
         BasicText(
-            text = item.manga.title,
+            text = title,
             style = titleStyle,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -413,6 +431,29 @@ fun EditorialSearchResultItem(
     item: LibraryItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+) {
+    val manga = item.libraryManga.manga
+    EditorialSearchRow(
+        manga.title,
+        manga.asMangaCover(),
+        "${item.libraryManga.totalChapters} chapters · ${item.libraryManga.unreadCount} unread",
+        manga.genre?.take(3)?.joinToString(" • "),
+        manga.author?.ifBlank { null } ?: "In Library",
+        onClick,
+        modifier,
+    ) { ResumeReadingButton(manga) }
+}
+
+@Composable
+internal fun EditorialSearchRow(
+    title: String,
+    cover: Any?,
+    counts: String,
+    genreText: String?,
+    author: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    play: @Composable () -> Unit,
 ) {
     Row(
         modifier = modifier
@@ -433,14 +474,14 @@ fun EditorialSearchResultItem(
                 .background(EditorialCardBorder),
         ) {
             MangaCover.Book(
-                data = item.libraryManga.manga.asMangaCover(),
+                data = cover,
                 modifier = Modifier.fillMaxSize(),
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = item.libraryManga.manga.title,
+                text = title,
                 style = TextStyle(
                     fontFamily = FontFamily.SansSerif,
                     fontWeight = FontWeight.SemiBold,
@@ -452,10 +493,9 @@ fun EditorialSearchResultItem(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "${item.libraryManga.totalChapters} chapters · ${item.libraryManga.unreadCount} unread",
+                text = counts,
                 style = MaterialTheme.typography.labelMedium,
             )
-            val genreText = item.libraryManga.manga.genre?.take(3)?.joinToString(" • ")
             if (!genreText.isNullOrBlank()) {
                 Text(
                     text = genreText,
@@ -469,7 +509,6 @@ fun EditorialSearchResultItem(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
             }
-            val author = item.libraryManga.manga.author?.ifBlank { null } ?: "In Library"
             Text(
                 text = author,
                 style = TextStyle(
@@ -481,7 +520,7 @@ fun EditorialSearchResultItem(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ResumeReadingButton(item.libraryManga.manga)
+        play()
     }
 }
 

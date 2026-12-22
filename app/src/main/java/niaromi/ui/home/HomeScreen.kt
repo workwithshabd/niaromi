@@ -22,6 +22,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -32,9 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.result.LocalResultEventBus
@@ -48,6 +51,8 @@ import niaromi.core.navigation.MangaRoute
 import niaromi.core.navigation.Navigator
 import niaromi.core.navigation.NavigatorDisplay
 import niaromi.core.navigation.rememberNavigator
+import niaromi.icons.materialsymbols.MaterialSymbols
+import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
 import niaromi.presentation.components.MainNavigationBar
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.util.isTabletUi
@@ -55,6 +60,7 @@ import niaromi.presentation.util.rememberAnimatedVectorPainter
 import niaromi.ui.explore.ExploreTab
 import niaromi.ui.library.LibrarySearchEvent
 import niaromi.ui.library.LibraryTab
+import niaromi.ui.watch.WatchTab
 import tachiyomi.i18n.MR
 
 @Serializable
@@ -72,7 +78,7 @@ sealed interface TopLevelRoute : NavKey {
         override fun options(isSelected: Boolean): TabOptions {
             val image = AnimatedImageVector.animatedVectorResource(R.drawable.animated_library)
             return TabOptions(
-                title = stringResource(MR.strings.label_library),
+                title = "Read",
                 icon = rememberAnimatedVectorPainter(image, isSelected),
             )
         }
@@ -92,6 +98,15 @@ sealed interface TopLevelRoute : NavKey {
     }
 
     @Serializable
+    data object Watch : TopLevelRoute {
+        @Composable
+        override fun options(isSelected: Boolean) = TabOptions(
+            title = "Watch",
+            icon = rememberVectorPainter(MaterialSymbols.RoundedFilled.PlayArrow),
+        )
+    }
+
+    @Serializable
     data object More : TopLevelRoute {
         @Composable
         override fun options(isSelected: Boolean): TabOptions {
@@ -107,6 +122,7 @@ sealed interface TopLevelRoute : NavKey {
 
 @Composable
 fun HomeScreen() {
+    val homeOwner = checkNotNull(LocalViewModelStoreOwner.current)
     val tabNavigator = key("niaromi-main-tabs") { rememberNavigator(TopLevelRoute.Library) }
     val navigator = LocalNavigator.current
     val resultEventBus = LocalResultEventBus.current
@@ -117,6 +133,7 @@ fun HomeScreen() {
         NavigationSuiteType.NavigationBar
     }
     val navigationSuiteState = rememberNavigationSuiteScaffoldState()
+    var videoQuery by remember { mutableStateOf<String?>(null) }
     var showBottomNav by remember { mutableStateOf(true) }
     LaunchedEffect(tabletUi) {
         if (tabletUi && showBottomNav) navigationSuiteState.show() else navigationSuiteState.hide()
@@ -154,7 +171,20 @@ fun HomeScreen() {
                     }
 
                     entry<TopLevelRoute.Explore> {
-                        tabStateHolder.SaveableStateProvider("explore") { ExploreTab() }
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides homeOwner) {
+                            tabStateHolder.SaveableStateProvider("explore") {
+                                ExploreTab(videoQuery) { videoQuery = null }
+                            }
+                        }
+                    }
+
+                    entry<TopLevelRoute.Watch> {
+                        tabStateHolder.SaveableStateProvider("watch") {
+                            WatchTab { query ->
+                                videoQuery = query
+                                tabNavigator.replaceAll(TopLevelRoute.Explore)
+                            }
+                        }
                     }
 
                     entry<TopLevelRoute.More> {
@@ -170,7 +200,9 @@ fun HomeScreen() {
                     currentRoute = tabNavigator.current as? TopLevelRoute ?: TopLevelRoute.Library,
                     onSelectRoute = { route ->
                         tabNavigator.replaceAll(route)
-                        resultEventBus.sendResult(route.reselectEventKey, Unit)
+                        if (route != TopLevelRoute.Explore) {
+                            resultEventBus.sendResult(route.reselectEventKey, Unit)
+                        }
                     },
                     onReselectRoute = { route ->
                         resultEventBus.sendResult(route.reselectEventKey, Unit)
@@ -188,6 +220,7 @@ fun HomeScreen() {
                 TopLevelRoute.Library
             }
             TabEvent.Explore -> TopLevelRoute.Explore
+            TabEvent.Watch -> TopLevelRoute.Watch
             is TabEvent.More -> TopLevelRoute.More
         }
         tabNavigator.replaceAll(route)
@@ -250,6 +283,7 @@ sealed interface TabEvent {
         val openLatestChapters: Boolean = false,
     ) : TabEvent
     data object Explore : TabEvent
+    data object Watch : TabEvent
     data class More(val toDownloads: Boolean) : TabEvent
 }
 
@@ -270,5 +304,6 @@ private val spec =
 private val TABS: List<TopLevelRoute> = listOf(
     TopLevelRoute.Library,
     TopLevelRoute.Explore,
+    TopLevelRoute.Watch,
     TopLevelRoute.More,
 )

@@ -45,8 +45,8 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.TwoStatePreference
 import androidx.preference.getOnBindEditTextListener
 import androidx.preference.setOnStateChangeListener
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
-import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.sourcePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,7 +69,11 @@ import niaromi.util.view.setIncognito
 import tachiyomi.i18n.MR
 
 @Composable
-fun SourcePreferencesScreen(sourceId: Long) {
+fun SourcePreferencesScreen(
+    sourceId: Long,
+    animeSource: ConfigurableAnimeSource? = null,
+    onBack: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val navigator = LocalNavigator.current
 
@@ -77,12 +81,25 @@ fun SourcePreferencesScreen(sourceId: Long) {
     var savedDialogKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val screen by produceState<ExtensionPreferenceScreen?>(initialValue = null) {
+        if (animeSource != null) {
+            val preferences = withContext(Dispatchers.IO) { animeSource.getSourcePreferences().apply { all } }
+            value = ExtensionPreferenceScreen(
+                context,
+                animeSource.toString(),
+                preferences,
+                savedDialogKey,
+                animeSource::setupPreferenceScreen,
+            )
+            return@produceState
+        }
         val source = context.appGraph.sourceManager.getOrStub(sourceId)
         // Reading a value loads the file, which shouldn't happen on the main thread
         val sourcePreferences = (source as? ConfigurableSource)?.let {
             withContext(Dispatchers.IO) { it.sourcePreferences().apply { all } }
         }
-        value = ExtensionPreferenceScreen(context, source, sourcePreferences, savedDialogKey)
+        value = ExtensionPreferenceScreen(context, source.toString(), sourcePreferences, savedDialogKey) {
+            (source as? ConfigurableSource)?.setupPreferenceScreen(it)
+        }
     }
 
     val preferenceScreen = screen
@@ -100,7 +117,7 @@ fun SourcePreferencesScreen(sourceId: Long) {
         topBar = {
             AppBar(
                 title = preferenceScreen.title,
-                navigateUp = navigator::pop,
+                navigateUp = { if (onBack != null) onBack() else navigator.pop() },
                 scrollBehavior = it,
             )
         },
@@ -127,11 +144,11 @@ fun SourcePreferencesScreen(sourceId: Long) {
 @SuppressLint("RestrictedApi")
 private class ExtensionPreferenceScreen(
     context: Context,
-    source: Source,
+    val title: String,
     sourcePreferences: SharedPreferences?,
     dialogKey: String?,
+    setup: (PreferenceScreen) -> Unit,
 ) {
-    val title = source.toString()
 
     // Bumped on every change the library would rebind a preference's view for
     var version by mutableIntStateOf(0)
@@ -149,7 +166,7 @@ private class ExtensionPreferenceScreen(
         preferenceManager.setOnDisplayPreferenceDialogListener { dialogPreference = it as? DialogPreference }
 
         screen = preferenceManager.createPreferenceScreen(context)
-        (source as? ConfigurableSource)?.setupPreferenceScreen(screen)
+        setup(screen)
         preferenceManager.setPreferences(screen)
         screen.onAttached()
         observe(screen)

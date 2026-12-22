@@ -10,6 +10,7 @@ import androidx.fragment.app.FragmentActivity
 import kotlinx.serialization.Serializable
 import niaromi.app.di.appGraph
 import niaromi.core.common.i18n.stringResource
+import niaromi.core.navigation.ExtensionMigrationRoute
 import niaromi.core.navigation.ExtensionStoresRoute
 import niaromi.core.navigation.LocalNavigator
 import niaromi.domain.extension.model.ContentWarning
@@ -56,6 +57,11 @@ data object SettingsBrowseScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_extensions),
                 preferenceItems = listOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Extensions",
+                        subtitle = "Manga, anime, movies and cartoons",
+                        onClick = { navigator.push(ExtensionMigrationRoute()) },
+                    ),
                     Preference.PreferenceItem.MultiSelectListPreference(
                         preference = sourcePreferences.enabledContentWarnings,
                         entries = mapOf(

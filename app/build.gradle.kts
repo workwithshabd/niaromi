@@ -31,8 +31,8 @@ android {
     defaultConfig {
         applicationId = "app.niaromi"
 
-        versionCode = 54
-        versionName = "0.21.18"
+        versionCode = 63
+        versionName = "0.21.27"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "true")
 
@@ -188,6 +188,9 @@ baselineProfile {
 }
 
 dependencies {
+    implementation("io.github.animiruorg:mpv-android-lib:0.1.16")
+    implementation("io.github.animiruorg:ffmpeg-kit-next:1.0.0")
+    implementation("com.arthenica:smart-exception-java:0.2.1")
     baselineProfile(projects.baselineProfile)
 
     implementation(projects.i18n)

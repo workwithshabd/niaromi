@@ -1,0 +1,439 @@
+package niaromi.ui.watch
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import coil3.compose.AsyncImage
+import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.FetchType
+import eu.kanade.tachiyomi.animesource.model.SAnime
+import eu.kanade.tachiyomi.animesource.model.SEpisode
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import niaromi.app.di.appGraph
+import niaromi.core.navigation.LocalNavigator
+import niaromi.core.navigation.WebViewRoute
+import niaromi.domain.chapter.model.Chapter
+import niaromi.domain.track.model.AutoTrackState
+import niaromi.icons.materialsymbols.MaterialSymbols
+import niaromi.icons.materialsymbols.rounded.Bookmark
+import niaromi.icons.materialsymbols.rounded.Favorite
+import niaromi.icons.materialsymbols.rounded.Public
+import niaromi.icons.materialsymbols.rounded.Sync
+import niaromi.icons.materialsymbols.roundedfilled.Bookmark
+import niaromi.icons.materialsymbols.roundedfilled.Favorite
+import niaromi.presentation.core.components.material.PullRefresh
+import niaromi.presentation.manga.DetailTopBar
+import niaromi.presentation.manga.EditorialDetailCount
+import niaromi.presentation.manga.EditorialDetailHero
+import niaromi.presentation.manga.MangaEditorialChapterRow
+import niaromi.presentation.manga.components.ExpandableMangaDescription
+import niaromi.presentation.manga.components.MangaActionButton
+import niaromi.presentation.manga.components.MangaCover
+import niaromi.util.system.copyToClipboard
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlin.time.Instant
+
+@Composable
+internal fun VideoDetails(
+    title: AnimeTitle,
+    source: AnimeSource?,
+    library: AnimeLibrary,
+    history: WatchHistory,
+    episodes: List<SEpisode>?,
+    seasons: List<SAnime>?,
+    siblings: List<AnimeTitle>,
+    onSelect: (AnimeTitle) -> Unit,
+    revision: Int,
+    loading: Boolean,
+    error: String?,
+    onChanged: () -> Unit,
+    onRefresh: () -> Unit,
+    onSearch: (String) -> Unit,
+    back: () -> Unit,
+    play: (SEpisode) -> Unit,
+    season: (SAnime) -> Unit,
+) {
+    val context = LocalContext.current
+    val navigator = LocalNavigator.current
+    var saved by remember { mutableStateOf(library.contains(title)) }
+    var later by remember { mutableStateOf(library.contains(title, true)) }
+    var notes by remember { mutableStateOf(library.notes(title)) }
+    var draft by remember { mutableStateOf<String?>(null) }
+    var collections by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(title.anime) }
+    var link by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(title.key, refresh, source) {
+        if (source == null) return@LaunchedEffect
+        val anime = title.anime
+        try {
+            if (source is AnimeHttpSource) {
+                val home = source.getHomeUrl().toHttpUrlOrNull()
+                link = home?.resolve(anime.url)?.takeIf {
+                    it.isHttps && it.host == home.host && it.query == null && it.username.isEmpty() &&
+                        it.password.isEmpty()
+                }?.toString()
+            }
+            details = withContext(Dispatchers.IO) {
+                if (anime.fetch_type == FetchType.Seasons) {
+                    source.getAnimeSeasonUpdate(anime.copy(), emptyList(), true, false).anime
+                } else {
+                    source.getAnimeEpisodeUpdate(anime.copy(), emptyList(), true, false).anime
+                }
+            }
+            library.metadata(title, details)
+        } catch (_: Exception) {
+            coroutineContext.ensureActive()
+        } catch (_: LinkageError) {
+            details = anime
+        }
+    }
+    val poster = details.thumbnail_url ?: title.anime.thumbnail_url
+    val name = title.anime.title
+    var menu by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
+    var tracking by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("All") }
+    var reverse by remember { mutableStateOf(false) }
+    var action by remember { mutableStateOf<SEpisode?>(null) }
+    var confirm by remember { mutableStateOf<SEpisode?>(null) }
+    val list = rememberLazyListState()
+    val group = remember(title) {
+        if (siblings.any { it.key == title.key }) siblings else listOf(title)
+    }
+    val pager = rememberPagerState(initialPage = group.indexOfFirst { it.key == title.key }) { group.size }
+    LaunchedEffect(pager.settledPage) {
+        val item = group[pager.settledPage]
+        if (item.key != title.key) onSelect(item)
+    }
+    val scope = rememberCoroutineScope()
+    fun id(ep: SEpisode) = episodeKey(title.key, ep)
+    val all = episodes.orEmpty()
+    val watched = remember(episodes, revision) { all.filter { history.watched(id(it)) }.toSet() }
+    val marked = remember(episodes, revision) { all.filter { history.bookmarked(id(it)) }.toSet() }
+    val shown = remember(episodes, filter, reverse, revision) {
+        all.filter {
+            when (filter) {
+                "Bookmarks" -> it in marked
+                "Unwatched" -> it !in watched
+                else -> true
+            }
+        }.let { if (reverse) it.reversed() else it }
+    }
+    val last = remember(revision, episodes) {
+        val recent = history.lastVideo()?.episode
+        all.find { id(it) == recent } ?: all.firstOrNull { history.position(id(it)) > 0 }
+    }
+    val scrolled by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    fun scroll() {
+        scope.launch { list.animateScrollToItem(1) }
+    }
+    fun favorite() {
+        library.toggle(title)
+        saved = !saved
+        library.metadata(title, details)
+        onChanged()
+    }
+    fun laterList() {
+        library.toggle(title, true)
+        later = !later
+        library.metadata(title, details)
+        onChanged()
+    }
+    fun reload() {
+        refresh++
+        onRefresh()
+    }
+    val watchLabel = if (later) "On watchlist" else "Watchlist"
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        DetailTopBar(
+            categoryHeading = if (scrolled) {
+                name
+            } else {
+                library.collections(title).firstOrNull()
+                    ?: details.getGenres()?.firstOrNull() ?: name
+            },
+            categoryCollapseProgress = { 0f },
+            onBack = back,
+            onMenuClick = { menu = true },
+            onTitleClick = ::scroll,
+            onSlotMeasured = { _, _, _ -> },
+            menu = {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    @Composable
+                    fun choice(label: String, select: () -> Unit) {
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            menu = false
+                            select()
+                        })
+                    }
+                    choice("Info") { info = true }
+                    choice(if (saved) "Remove from library" else "Add to library", ::favorite)
+                    choice(if (later) "Remove from watchlist" else "Add to watchlist", ::laterList)
+                    choice("Tracking") { tracking = true }
+                    choice("View all episodes") {
+                        filter = "All"
+                        scroll()
+                    }
+                    choice("Unwatched") {
+                        filter = "Unwatched"
+                        scroll()
+                    }
+                    choice("Bookmarks") {
+                        filter = "Bookmarks"
+                        scroll()
+                    }
+                    choice("Reverse order") {
+                        reverse = !reverse
+                        scroll()
+                    }
+                    choice("Refresh", ::reload)
+                    if (saved) {
+                        choice("Change collection") {
+                            collections = library.collections(title).joinToString(", ")
+                        }
+                    }
+                    choice("Notes") { draft = notes }
+                    choice("Share") {
+                        val share = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, listOfNotNull(name, link).joinToString("\n"))
+                        context.startActivity(Intent.createChooser(share, name))
+                    }
+                    if (source is AnimeHttpSource) {
+                        choice("Open in WebView") {
+                            navigator.push(WebViewRoute(link ?: source.getHomeUrl(), name))
+                        }
+                    }
+                }
+            },
+        )
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp))
+        }
+        PullRefresh(enabled = true, refreshing = loading && all.isNotEmpty(), onRefresh = ::reload) {
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 104.dp),
+            ) {
+                item {
+                    EditorialDetailHero(
+                        title = name, author = details.author?.ifBlank { null } ?: details.artist.orEmpty(),
+                        favorite = saved, hasReadAny = watched.isNotEmpty() || last != null,
+                        onReadButtonClick = {
+                            val continuation = last?.takeIf { history.position(id(it)) > 0 }
+                            val remaining = all.asReversed().firstOrNull { it !in watched }
+                            val next = continuation ?: remaining ?: all.lastOrNull()
+                            if (next != null) play(next) else scroll()
+                        },
+                        onAddToLibraryClicked = ::favorite, onSecondary = ::laterList,
+                        scrollToChapters = ::scroll, cover = {
+                            if (group[it].key ==
+                                title.key
+                            ) {
+                                poster
+                            } else {
+                                group[it].anime.thumbnail_url
+                            }
+                        }, pagerState = pager,
+                        pageKey = { group[it].key }, allowScroll = group.size > 1,
+                        action = if (seasons != null) "Seasons" else "Watch Now", secondary = watchLabel,
+                        secondaryIcon = if (later) {
+                            MaterialSymbols.RoundedFilled.Bookmark
+                        } else {
+                            MaterialSymbols.Rounded.Bookmark
+                        },
+                        onPreview = { preview = true },
+                    )
+                }
+                item {
+                    if (episodes == null && seasons == null) {
+                        library.counts(title)?.let { (total, left) ->
+                            val seen = (total - left).coerceAtLeast(0)
+                            EditorialDetailCount("Episodes ($total)", seen, "$seen / $total watched")
+                        }
+                    } else {
+                        val label = if (seasons != null) {
+                            "Seasons (${seasons.size})"
+                        } else {
+                            (if (filter == "All") "Episodes" else filter) + " (${shown.size})"
+                        }
+                        EditorialDetailCount(label, watched.size.toLong(), "${watched.size} / ${all.size} watched")
+                    }
+                }
+                items(seasons.orEmpty()) { entry ->
+                    MangaEditorialChapterRow(Chapter.create().copy(name = entry.title), { season(entry) })
+                }
+                items(shown) { ep ->
+                    val seconds = remember(ep, revision) { history.position(id(ep)) / 1000 }
+                    MangaEditorialChapterRow(
+                        Chapter.create().copy(
+                            name = if (seconds > 0) "${playerTime(seconds)} · ${ep.name}" else ep.name,
+                            read = ep in watched,
+                            bookmark = ep in marked,
+                            dateUpload = ep.date_upload.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it) },
+                        ),
+                        onClick = { play(ep) },
+                        onLongClick = { action = ep },
+                    )
+                }
+                if (shown.isEmpty() && seasons.isNullOrEmpty() && !loading && (episodes != null || seasons != null)) {
+                    item {
+                        Text("No episodes available", Modifier.padding(24.dp))
+                    }
+                }
+            }
+        }
+    }
+    action?.let { episode ->
+        val key = id(episode)
+        AlertDialog(onDismissRequest = { action = null }, title = { Text(episode.name) }, text = {
+            Column {
+                TextButton(onClick = {
+                    action = null
+                    play(episode)
+                }) { Text("Play") }
+                TextButton(onClick = {
+                    val mark = episode !in watched
+                    val number = trackedNumber(episode.episode_number)
+                    history.setWatched(key, mark)
+                    if (mark) {
+                        when (context.appGraph.trackPreferences.autoUpdateTrackOnMarkRead.get()) {
+                            AutoTrackState.ALWAYS -> AnimeProgressWorker.enqueue(context, title.key, number)
+                            AutoTrackState.ASK -> if (context.animeTrackers().any {
+                                    val service = AnimeTracking(context, it)
+                                    service.linked(service.key(title.key)) > 0
+                                }
+                            ) {
+                                confirm = episode
+                            }
+                            AutoTrackState.NEVER -> Unit
+                        }
+                    }
+                    action = null
+                    onChanged()
+                }) { Text(if (episode in watched) "Mark unwatched" else "Mark watched") }
+                TextButton(onClick = {
+                    history.bookmark(key, episode !in marked)
+                    action = null
+                    onChanged()
+                }) {
+                    Text(if (episode in marked) "Remove bookmark" else "Bookmark")
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { action = null }) { Text("Close") } })
+    }
+    confirm?.let { ep ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Update trackers?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    AnimeProgressWorker.enqueue(context, title.key, trackedNumber(ep.episode_number))
+                    confirm = null
+                }) { Text("Update") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+    }
+    if (tracking) {
+        val progress = watched.maxOfOrNull { trackedNumber(it.episode_number) } ?: 0
+        TrackerDialog(title, progress) { tracking = false }
+    }
+    if (info) {
+        AlertDialog(onDismissRequest = { info = false }, title = { Text(name) }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                source?.let { Text(it.name) }
+                ExpandableMangaDescription(
+                    true,
+                    details.description,
+                    { details.getGenres() },
+                    notes,
+                    onSearch,
+                    { context.copyToClipboard(it, it) },
+                    { draft = notes },
+                )
+                TextButton(onClick = { context.copyToClipboard(name, name) }) { Text("Copy title") }
+            }
+        }, confirmButton = { TextButton(onClick = { info = false }) { Text("Close") } })
+    }
+    collections?.let { value ->
+        AlertDialog(
+            onDismissRequest = { collections = null },
+            title = { Text("Library collections") },
+            text = { OutlinedTextField(value, { collections = it }, label = { Text("Names separated by commas") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    library.saveCollections(title, value)
+                    collections = null
+                    onChanged()
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { collections = null }) { Text("Cancel") } },
+        )
+    }
+    if (preview) {
+        Dialog(onDismissRequest = { preview = false }) {
+            AsyncImage(poster, name, Modifier.fillMaxWidth().clickable { preview = false })
+        }
+    }
+    draft?.let { value ->
+        AlertDialog(
+            onDismissRequest = { draft = null },
+            title = { Text("Notes") },
+            text = { OutlinedTextField(value, { draft = it }, minLines = 3) },
+            confirmButton = {
+                TextButton(onClick = {
+                    library.saveNotes(title, value)
+                    notes = value
+                    draft = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { draft = null }) { Text("Cancel") } },
+        )
+    }
+}

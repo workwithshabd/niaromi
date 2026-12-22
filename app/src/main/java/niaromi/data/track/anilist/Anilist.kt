@@ -43,6 +43,7 @@ class Anilist(
 
     private val interceptor by lazy { AnilistInterceptor(this, getPassword()) }
 
+    internal val animeClient get() = api.authClient
     private val api by lazy { AnilistApi(id, client, interceptor) }
 
     override val supportsReadingDates: Boolean = true

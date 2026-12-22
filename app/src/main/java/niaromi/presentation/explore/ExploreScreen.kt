@@ -1,6 +1,5 @@
 package niaromi.presentation.explore
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -41,11 +40,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import niaromi.domain.manga.model.Manga
 import niaromi.domain.manga.model.asMangaCover
 import niaromi.icons.materialsymbols.rounded.Close
@@ -77,9 +82,13 @@ import niaromi.presentation.library.components.searchBackdrop
 import niaromi.presentation.manga.components.MangaCover
 import niaromi.ui.browse.source.globalsearch.SearchItemResult
 import niaromi.ui.browse.source.globalsearch.SearchViewModel
+import niaromi.ui.explore.CatalogFilter
 import niaromi.ui.explore.ExploreItem
 import niaromi.ui.explore.ExploreState
 import niaromi.ui.explore.SourceFilterItem
+import niaromi.ui.explore.VideoCatalog
+import niaromi.ui.explore.mixExplore
+import niaromi.ui.watch.AnimeTitle
 
 private val ExploreBg: Color
     @Composable get() = MaterialTheme.colorScheme.background
@@ -111,7 +120,7 @@ private val AmberBg: Color
     }
 
 @Composable
-fun ExploreScreen(
+internal fun ExploreScreen(
     state: ExploreState,
     searchState: SearchViewModel.State,
     onMangaClick: (Manga) -> Unit,
@@ -122,6 +131,8 @@ fun ExploreScreen(
     listState: androidx.compose.foundation.lazy.LazyListState =
         androidx.compose.foundation.lazy.rememberLazyListState(),
     onLoadMore: () -> Unit = {},
+    videos: List<VideoCatalog>,
+    onVideoClick: (AnimeTitle) -> Unit,
 ) {
     val shouldLoadMore by remember(listState) {
         derivedStateOf {
@@ -135,7 +146,7 @@ fun ExploreScreen(
     val refreshState = rememberSpringRefreshState()
     val pull = rememberRefreshPull(refreshState, state.isRefreshing)
     val query = state.searchQuery.trim()
-    val searchResults = remember(searchState.items, searchState.resultsQuery, query) {
+    val searchResults = remember(searchState.items, searchState.resultsQuery, query, state.preferredIds) {
         if (searchState.resultsQuery != query) {
             emptyList()
         } else {
@@ -145,14 +156,49 @@ fun ExploreScreen(
                         manga = manga,
                         sourceId = source.id,
                         sourceName = source.name,
-                        isPreferredSource = false,
+                        isPreferredSource = source.id in state.preferredIds,
                     )
                 }
-            }.distinctBy { it.manga.id }.chunked(3)
+            }.distinctBy { it.manga.id }.sortedByDescending { it.isPreferredSource }
         }
     }
-    LaunchedEffect(shouldLoadMore, query, state.isRefreshing, state.isLoadingMore) {
-        if (query.isEmpty() && shouldLoadMore && !state.isLoading && !state.isLoadingMore && state.hasMorePages) {
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = videos.find { it.id == filter }
+    val videoOnly = selected != null || (filter == "video" && videos.isNotEmpty())
+    val scope = rememberCoroutineScope()
+    val manga = if (videoOnly) {
+        emptyList()
+    } else if (query.isEmpty()) {
+        state.allItems
+    } else {
+        searchResults
+    }
+    val visible = selected?.let { listOf(it) } ?: videos
+    val rows = remember(manga, visible, visible.map { it.titles }) {
+        val books = manga.map { Result.Book(it) }
+        val shows = visible.groupBy { it.preferred }.toSortedMap(reverseOrder()).values.flatMap { sources ->
+            buildList {
+                for (i in 0 until sources.maxOf { it.titles.size }) {
+                    sources.forEach { source ->
+                        source.titles.getOrNull(i)?.let { add(Result.Video(it, source)) }
+                    }
+                }
+            }
+        }
+        mixExplore<Result>(books, shows).chunked(3)
+    }
+    val lastRow by remember(listState) {
+        derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+    }
+    val videoCount = visible.sumOf { it.titles.size }
+    val needsVideo = query.isEmpty() && !videoOnly && videoCount <= (lastRow + 8) * 9 / 10
+    LaunchedEffect(needsVideo, videoCount, visible) {
+        if (needsVideo) visible.filter { it.more }.forEach { catalog -> scope.launch { catalog.load() } }
+    }
+    LaunchedEffect(shouldLoadMore, query, state.isRefreshing, state.isLoadingMore, videoOnly) {
+        if (!videoOnly && query.isEmpty() && shouldLoadMore && !state.isLoading && !state.isLoadingMore &&
+            state.hasMorePages
+        ) {
             onLoadMore()
         }
     }
@@ -165,7 +211,7 @@ fun ExploreScreen(
         PullRefresh(
             refreshing = state.isRefreshing,
             state = refreshState,
-            enabled = !state.isLoading,
+            enabled = !state.isLoading && !listState.canScrollBackward,
             indicatorPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()),
             onRefresh = { if (query.isEmpty()) onRefresh() else onSearchExtensions(query) },
             modifier = Modifier.fillMaxSize(),
@@ -179,122 +225,62 @@ fun ExploreScreen(
                     modifier = Modifier.fillMaxSize().searchBackdrop(scrolled),
                     contentPadding = PaddingValues(top = SearchHeaderHeight, bottom = 100.dp),
                 ) {
-                    if (query.isNotEmpty()) {
-                        items(searchResults, key = { "search_${it.first().manga.id}" }) { row ->
-                            ExploreGridRow(
-                                items = row,
-                                onMangaClick = onMangaClick,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
-                        }
-                        if (searchState.resultsQuery != query || searchState.progress < searchState.total) {
-                            item(key = "search_loading") { ExploreLoadingIndicator("Searching extensions…") }
-                        } else if (searchResults.isEmpty()) {
-                            item(key = "search_empty") {
-                                val failed = searchState.items.values.any { it is SearchItemResult.Error }
-                                Text(
-                                    text = when {
-                                        searchState.total == 0 -> "No enabled sources"
-                                        failed -> "No titles found. Some sources could not be searched."
-                                        else -> "No titles found"
-                                    },
-                                    color = ExploreMuted,
-                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                                    textAlign = TextAlign.Center,
-                                )
+                    if (videos.isNotEmpty()) {
+                        item(key = "filter") {
+                            CatalogFilter(videos, filter) {
+                                filter = it
+                                scope.launch { listState.scrollToItem(0) }
                             }
                         }
-                        return@LazyColumn
                     }
-
-                    if (state.isLoading) {
-                        item(key = "explore_loading") {
-                            ExploreLoadingIndicator()
+                    items(rows) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            row.forEach { card ->
+                                Box(Modifier.weight(1f)) {
+                                    when (card) {
+                                        is Result.Book -> ExploreGridCard(card.item, { onMangaClick(card.item.manga) })
+                                        is Result.Video -> ExploreTitleCard(
+                                            card.title.anime.title,
+                                            card.title.anime.thumbnail_url,
+                                            "▶ ${card.catalog.name}",
+                                            card.catalog.preferred,
+                                            { onVideoClick(card.title) },
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                    } else if (state.errorMessage != null && state.allItems.isEmpty()) {
-                        item(key = "explore_error") {
-                            ExploreEmptyState(
-                                message = state.errorMessage,
-                                onRetry = onRefresh,
-                            )
-                        }
+                    }
+                    if (selected?.more == true) {
+                        item { TextButton(onClick = { scope.launch { selected.load() } }) { Text("Load more") } }
+                    }
+                    val searching = if (query.isEmpty()) {
+                        state.isLoading || state.isLoadingMore
                     } else {
-                        if (state.preferredItems.isNotEmpty()) {
-                            item(key = "preferred_shelf_heading") {
-                                ExploreSectionHeading(
-                                    title = "Preferred highlights",
-                                    badgeText = "${state.preferredItems.size} TITLES",
-                                    isPreferred = true,
-                                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),
-                                )
+                        searchState.resultsQuery != query || searchState.progress < searchState.total
+                    }
+                    if ((!videoOnly && searching) || visible.any { it.message == "Loading…" }) {
+                        item { ExploreLoadingIndicator("Loading titles…") }
+                    } else if (rows.isEmpty() || !selected?.message.isNullOrEmpty()) {
+                        item {
+                            val message = selected?.message ?: when {
+                                visible.any { it.message.isNotEmpty() && it.message != "No titles found" } ||
+                                    (
+                                        query.isNotEmpty() && searchState.items.values.any {
+                                            it is SearchItemResult.Error
+                                        }
+                                        ) ->
+                                    "Some sources are unavailable. Select a source for details."
+                                !videoOnly && query.isEmpty() -> state.errorMessage ?: "No titles found"
+                                else -> "No titles found"
                             }
-
-                            item(key = "preferred_shelf_content") {
-                                ExploreHorizontalShelf(
-                                    items = state.preferredItems,
-                                    onMangaClick = onMangaClick,
-                                    modifier = Modifier.padding(bottom = 20.dp),
-                                )
-                            }
-                        }
-
-                        // Section Heading for main grid
-                        item(key = "all_releases_heading") {
-                            ExploreSectionHeading(
-                                title = "Fresh releases",
-                                badgeText = "${state.allItems.size} TITLES",
-                                isPreferred = false,
-                                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp),
-                            )
-                        }
-
-                        if (state.allItems.isEmpty()) {
-                            item(key = "no_filtered_results") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 48.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "No matching manga found.",
-                                        style = TextStyle(
-                                            fontFamily = FontFamily.SansSerif,
-                                            fontSize = 14.sp,
-                                            color = ExploreMuted,
-                                        ),
-                                    )
-                                }
-                            }
-                        } else {
-                            val chunked = state.allItems.chunked(3)
-                            items(
-                                items = chunked,
-                                key = { row -> row.first().manga.id },
-                            ) { rowItems ->
-                                ExploreGridRow(
-                                    items = rowItems,
-                                    onMangaClick = onMangaClick,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-
-                        if (state.isLoadingMore) {
-                            item(key = "explore_loading_more_spinner") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.5.dp,
-                                        color = ExploreText,
-                                    )
-                                }
-                            }
+                            ExploreEmptyState(message, {
+                                if (query.isEmpty()) onRefresh() else onSearchExtensions(query)
+                            })
                         }
                     }
                 }
@@ -310,97 +296,11 @@ fun ExploreScreen(
     }
 }
 
-@Composable
-private fun ExploreSectionHeading(
-    title: String,
-    badgeText: String,
-    isPreferred: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (isPreferred) {
-                Text(
-                    text = "★ ",
-                    style = TextStyle(fontSize = 12.sp, color = AmberGold),
-                )
-            }
-            Text(
-                text = title,
-                style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.sp,
-                    color = ExploreText,
-                ),
-            )
-        }
-        Text(
-            text = badgeText,
-            style = TextStyle(
-                fontFamily = FontFamily.SansSerif,
-                fontSize = 11.sp,
-                color = ExploreMuted,
-            ),
-        )
-    }
-}
+private sealed interface Result {
 
-@Composable
-private fun ExploreHorizontalShelf(
-    items: List<ExploreItem>,
-    onMangaClick: (Manga) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(190.dp),
-    ) {
-        LazyRow(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(items, key = { it.manga.id }) { item ->
-                ExploreGridCard(
-                    item = item,
-                    onClick = { onMangaClick(item.manga) },
-                    modifier = Modifier.width(92.dp),
-                )
-            }
-        }
-    }
-}
+    class Book(val item: ExploreItem) : Result
 
-@Composable
-private fun ExploreGridRow(
-    items: List<ExploreItem>,
-    onMangaClick: (Manga) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        items.forEach { item ->
-            Box(modifier = Modifier.weight(1f)) {
-                ExploreGridCard(
-                    item = item,
-                    onClick = { onMangaClick(item.manga) },
-                )
-            }
-        }
-        // Fill remaining space if less than 3 items
-        repeat(3 - items.size) {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-    }
+    class Video(val title: AnimeTitle, val catalog: VideoCatalog) : Result
 }
 
 @Composable
@@ -409,19 +309,38 @@ private fun ExploreGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    ExploreTitleCard(
+        item.manga.title,
+        item.manga.asMangaCover(),
+        item.sourceName,
+        item.isPreferredSource,
+        onClick,
+        modifier,
+    )
+}
+
+@Composable
+internal fun ExploreTitleCard(
+    title: String,
+    cover: Any?,
+    sourceName: String,
+    preferred: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth()) {
             MangaCover.Book(
-                data = item.manga.asMangaCover(),
+                data = cover,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(6.dp),
-                contentDescription = item.manga.title,
+                contentDescription = title,
             )
 
             // Source Badge overlay
-            val badgeBg = if (item.isPreferredSource) AmberBg else Color(0xCC171717)
-            val badgeTextCol = if (item.isPreferredSource) AmberGold else Color.White
-            val badgeLabel = if (item.isPreferredSource) "★ ${item.sourceName}" else item.sourceName
+            val badgeBg = if (preferred) AmberBg else Color(0xCC171717)
+            val badgeTextCol = if (preferred) AmberGold else Color.White
+            val badgeLabel = if (preferred) "★ $sourceName" else sourceName
 
             Box(
                 modifier = Modifier
@@ -448,7 +367,7 @@ private fun ExploreGridCard(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = item.manga.title,
+            text = title,
             minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

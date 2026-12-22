@@ -139,6 +139,12 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         return withContext(Dispatchers.IO) {
             try {
+                if (categoryId == -1L && !tags.contains(WORK_NAME_AUTO) &&
+                    !inputData.getBoolean(KEY_IS_INTERNAL_AUTO, false) &&
+                    niaromi.ui.watch.EpisodeUpdateWorker.interval(context) == -1
+                ) {
+                    niaromi.ui.watch.EpisodeUpdateWorker.enqueue(context)
+                }
                 addMangaToQueue(categoryId)
                 _progressState.update {
                     it.copy(
@@ -512,36 +518,40 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         private const val KEY_IS_INTERNAL_AUTO = "is_internal_auto"
         private const val KEY_IS_CONTINUOUS = "is_continuous"
 
+        internal fun updateConstraints(context: Context): Constraints {
+            val restrictions = context.appGraph.libraryPreferences.autoUpdateDeviceRestrictions.get()
+            val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                NetworkType.UNMETERED
+            } else {
+                NetworkType.CONNECTED
+            }
+            val networkRequest = NetworkRequest.Builder().apply {
+                removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                if (DEVICE_ONLY_ON_WIFI in restrictions) {
+                    addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                }
+                if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                    addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+            }
+                .build()
+            return Constraints.Builder()
+                // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
+                .setRequiredNetworkRequest(networkRequest, networkType)
+                .setRequiresCharging(DEVICE_CHARGING in restrictions)
+                .setRequiresBatteryNotLow(true)
+                .build()
+        }
+
         fun setupTask(
             context: Context,
             prefInterval: Int? = null,
         ) {
             val preferences = context.appGraph.libraryPreferences
             val interval = prefInterval ?: preferences.autoUpdateInterval.get()
+            niaromi.ui.watch.EpisodeUpdateWorker.schedule(context, interval)
             if (interval > 0) {
-                val restrictions = preferences.autoUpdateDeviceRestrictions.get()
-                val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                    NetworkType.UNMETERED
-                } else {
-                    NetworkType.CONNECTED
-                }
-                val networkRequest = NetworkRequest.Builder().apply {
-                    removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                    if (DEVICE_ONLY_ON_WIFI in restrictions) {
-                        addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    }
-                    if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                        addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    }
-                }
-                    .build()
-                val constraints = Constraints.Builder()
-                    // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
-                    .setRequiredNetworkRequest(networkRequest, networkType)
-                    .setRequiresCharging(DEVICE_CHARGING in restrictions)
-                    .setRequiresBatteryNotLow(true)
-                    .build()
-
+                val constraints = updateConstraints(context)
                 val request = PeriodicWorkRequestBuilder<LibraryUpdateWorker>(
                     interval.toLong(),
                     TimeUnit.HOURS,

@@ -24,6 +24,7 @@ import niaromi.domain.extension.interactor.RemoveExtensionStore
 import niaromi.domain.extension.interactor.UpdateExtensionStores
 import niaromi.domain.extension.model.ExtensionStore
 import niaromi.extension.ExtensionManager
+import niaromi.ui.watch.repositoryUrl
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -62,7 +63,12 @@ class ExtensionStoresViewModel(
                     else -> it
                 }
             }
-            addExtensionStore(baseUrl)
+            val url = if (baseUrl.trim().startsWith("https://github.com/")) {
+                runCatching { repositoryUrl(baseUrl).toString() }.getOrDefault(baseUrl)
+            } else {
+                baseUrl.trim()
+            }
+            addExtensionStore(url)
                 .onSuccess {
                     extensionManager.findAvailableExtensions()
                     dismissDialog()

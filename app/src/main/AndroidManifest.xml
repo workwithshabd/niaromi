@@ -50,6 +50,11 @@
         android:theme="@style/Theme.Niaromi">
 
         <activity
+            android:name=".ui.watch.PlayerActivity"
+            android:screenOrientation="landscape"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.main.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"

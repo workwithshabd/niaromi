@@ -1,0 +1,84 @@
+package niaromi.ui.watch
+
+import android.content.Context
+import android.net.ConnectivityManager
+import androidx.core.net.toUri
+import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.Video
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.util.UUID
+
+internal fun networkKbps(context: Context): Int {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    return manager?.getNetworkCapabilities(manager.activeNetwork)?.linkDownstreamBandwidthKbps
+        ?.takeIf { it > 0 } ?: 4500
+}
+
+private val pixels = Regex("""(?i)\b(\d{3,4})p\b""")
+
+internal val Video.height: Int
+    get() = resolution?.takeIf { it > 0 } ?: pixels.find(videoTitle)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+internal val Video.requiredKbps: Int
+    get() = bitrate?.takeIf { it > 10000 }?.let { (it / 800).coerceAtLeast(1) } ?: when {
+        height >= 2160 -> 25000
+        height >= 1440 -> 14000
+        height >= 1080 -> 7000
+        height >= 720 -> 3500
+        height >= 480 -> 1600
+        else -> 800
+    }
+
+internal fun qualityOrder(options: List<Video>, kbps: Int): List<Video> = options.sortedWith(
+    compareByDescending<Video> { it.requiredKbps <= kbps }
+        .thenByDescending { if (it.requiredKbps <= kbps) it.height else -it.requiredKbps }
+        .thenByDescending { it.preferred },
+)
+
+internal class StreamSession(private val source: AnimeSource, val choices: List<Video>) {
+    val id = UUID.randomUUID().toString()
+    lateinit var selected: Video
+        private set
+    private lateinit var stream: Video
+    var automatic = true
+    val label: String
+        get() = (if (automatic) "Auto · " else "") +
+            if (selected.height > 0) "${selected.height}p" else selected.videoTitle.ifBlank { "Quality" }
+
+    suspend fun start(kbps: Int) {
+        val ordered = qualityOrder(choices, kbps)
+        val resolved = source.firstPlayable(ordered)
+        selected = ordered.firstOrNull { it.videoTitle == resolved.videoTitle } ?: ordered.first()
+        stream = resolved
+    }
+
+    fun adaptiveChoice(kbps: Int, stalled: Boolean): Video? {
+        if (selected.height == 0) return null
+        val family = pixels.replace(selected.videoTitle, "")
+        val alternatives = choices.filter { it.height > 0 && pixels.replace(it.videoTitle, "") == family }
+        return if (stalled) {
+            alternatives.filter { it.height < selected.height }.maxByOrNull { it.height }
+        } else {
+            alternatives.filter { it.height > selected.height && it.requiredKbps <= kbps }
+                .maxByOrNull { it.height }
+        }
+    }
+
+    suspend fun switchTo(video: Video) {
+        val resolved = source.firstPlayable(listOf(video))
+        resolved.videoUrl.toHttpUrl()
+        stream = resolved
+        selected = video
+    }
+
+    fun intent(context: Context, title: String) =
+        videoIntent(context, stream.videoUrl.toHttpUrl().toString().toUri(), title, stream).apply {
+            putExtra("session", id)
+            putExtra("quality", selected.videoTitle)
+        }
+
+    companion object {
+        // Extension callbacks and short-lived stream credentials stay in memory for the current player.
+        var active: StreamSession? = null
+    }
+}

@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,8 +49,9 @@ import niaromi.ui.home.TopLevelRoute
 import kotlin.math.roundToInt
 
 private val routes = listOf(
-    TopLevelRoute.Library to "Home",
+    TopLevelRoute.Library to "Read",
     TopLevelRoute.Explore to "Explore",
+    TopLevelRoute.Watch to "Watch",
     TopLevelRoute.More to "Settings",
 )
 
@@ -157,10 +159,9 @@ fun MainNavigationBar(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Icon(
                                     painter = options.icon,
@@ -171,7 +172,7 @@ fun MainNavigationBar(
                                 Text(
                                     text = label,
                                     color = contentColor,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
                                     softWrap = false,

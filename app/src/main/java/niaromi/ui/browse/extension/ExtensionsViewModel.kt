@@ -139,7 +139,9 @@ class ExtensionsViewModel(
 
     init {
 
-        viewModelScope.launch(Dispatchers.IO) { findAvailableExtensions() }
+        if (extensionManager.availableExtensionsFlow.value.isEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) { extensionManager.findAvailableExtensions() }
+        }
     }
 
     fun searchQueryPredicate(query: String): (Extension) -> Boolean {
@@ -249,12 +251,11 @@ class ExtensionsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             isRefreshing.update { true }
 
-            extensionManager.findAvailableExtensions()
-
-            // Fake slower refresh so it doesn't seem like it's not doing anything
-            delay(1.seconds)
-
-            isRefreshing.update { false }
+            try {
+                extensionManager.findAvailableExtensions()
+            } finally {
+                isRefreshing.update { false }
+            }
         }
     }
 
