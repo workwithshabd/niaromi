@@ -941,6 +941,8 @@ fun MangaEditorialChapterRow(
     isDownloaded: Boolean = false,
     onDownloadClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    bottomContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1017,6 +1019,7 @@ fun MangaEditorialChapterRow(
                     maxLines = 1,
                 )
             }
+            bottomContent?.invoke()
         }
 
         Row(
@@ -1031,6 +1034,7 @@ fun MangaEditorialChapterRow(
                     modifier = Modifier.size(16.dp),
                 )
             }
+            trailingContent?.invoke()
             if (showDownloadButton) {
                 val status = download?.statusFlow?.collectAsStateWithLifecycle()?.value
                 val pending = status == ChapterDownload.State.QUEUE || status == ChapterDownload.State.DOWNLOADING

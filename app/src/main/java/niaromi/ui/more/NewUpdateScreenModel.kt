@@ -32,6 +32,7 @@ import niaromi.extension.util.ExtensionInstaller
 import niaromi.util.storage.getUriCompat
 import niaromi.util.storage.saveTo
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 @AssistedInject
 class NewUpdateScreenModel(
@@ -52,8 +53,14 @@ class NewUpdateScreenModel(
         fun create(changelogInfo: String, downloadLink: String): NewUpdateScreenModel
     }
 
+    private val cacheDir: File
+        get() = context.externalCacheDir ?: context.cacheDir
+
     private val apkFile: File
-        get() = File(context.externalCacheDir, "update.apk")
+        get() = File(cacheDir, "update.apk")
+
+    private val tempApkFile: File
+        get() = File(cacheDir, "update.apk.part")
 
     private var downloadJob: Job? = null
 
@@ -66,9 +73,11 @@ class NewUpdateScreenModel(
                 withContext(Dispatchers.IO) { downloadApk() }
                 state.update { it.copy(downloadProgress = 100, stage = Stage.Downloaded) }
             } catch (e: CancellationException) {
+                tempApkFile.delete()
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
+                tempApkFile.delete()
                 apkFile.delete()
                 state.update { it.copy(stage = Stage.Failed) }
             }
@@ -77,16 +86,14 @@ class NewUpdateScreenModel(
 
     private suspend fun downloadApk() {
         val progressListener = object : ProgressListener {
-            // Progress of the download
             var savedProgress = 0
-
-            // Keep track of the last update sent to avoid updating the state too often.
             var lastTick = 0L
 
             override fun update(bytesRead: Long, contentLength: Long, done: Boolean) {
-                val progress = (100 * (bytesRead.toFloat() / contentLength)).toInt()
+                if (contentLength <= 0L) return
+                val progress = (100 * (bytesRead.toFloat() / contentLength)).toInt().coerceIn(0, 100)
                 val currentTime = System.currentTimeMillis()
-                if (progress > savedProgress && currentTime - 200 > lastTick) {
+                if (progress > savedProgress && (done || currentTime - 200 > lastTick)) {
                     savedProgress = progress
                     lastTick = currentTime
                     state.update { it.copy(downloadProgress = progress) }
@@ -94,8 +101,18 @@ class NewUpdateScreenModel(
             }
         }
 
-        val response = network.client.newCachelessCallWithProgress(GET(downloadLink), progressListener).awaitSuccess()
-        response.body.source().saveTo(apkFile)
+        // Large APK downloads must not be killed by NetworkHelper's 2-minute callTimeout.
+        val client = network.client.newBuilder()
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+        tempApkFile.delete()
+        val response = client.newCachelessCallWithProgress(GET(downloadLink), progressListener).awaitSuccess()
+        response.body.source().saveTo(tempApkFile)
+        check(tempApkFile.isFile && tempApkFile.length() > 0L) { "Downloaded APK is empty" }
+        if (apkFile.exists()) apkFile.delete()
+        check(tempApkFile.renameTo(apkFile)) { "Could not save update APK" }
     }
 
     fun skipUpdate(versionName: String) {

@@ -91,11 +91,19 @@ fun WatchTab(onExplore: (String?) -> Unit) {
     val titles = remember(saved, later) { (saved + later).distinctBy { it.key }.sortedBy { it.anime.title } }
     androidx.compose.runtime.LaunchedEffect(titles) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            titles.take(12).forEach { library.lists.read(it) }
+            titles.take(64).forEach { library.lists.read(it) }
         }
     }
     val releases = rememberReleases(titles)
-    val groups = remember(releases) { groupEpisodes(releases) }
+    val groups = remember(releases) {
+        groupEpisodes(releases)
+            .groupBy { libraryGroupKey(it.first().series) }
+            .values
+            .map { merged ->
+                merged.flatten().sortedByDescending { it.date }
+            }
+            .sortedByDescending { it.firstOrNull()?.date ?: 0L }
+    }
     val uriHandler = LocalUriHandler.current
     val showCount by context.appGraph.libraryPreferences.newShowUpdatesCount.collectAsState()
     fun open(title: AnimeTitle, play: Boolean = false, release: EpisodeRelease? = null) {
@@ -107,33 +115,12 @@ fun WatchTab(onExplore: (String?) -> Unit) {
         autoPlay = play
         selected = title
     }
-    selected?.let { title ->
-        key(title.key) {
-            WatchBrowser(
-                title,
-                library,
-                resume,
-                onClose = {
-                    selected = null
-                    resume = null
-                    revision++
-                },
-                siblings = if (showUpdates) groups.map { it.first().series } else titles,
-                onSelect = { open(it) },
-                autoPlay = autoPlay,
-                onSearch = {
-                    selected = null
-                    onExplore(it)
-                },
-            ) { player.launch(it) }
-        }
-        return
-    }
 
     @Composable
     fun BoxScope.Actions(title: AnimeTitle, updates: Int? = null) {
         val counts = remember(title.key, revision, releases, titles) {
-            val group = titles.filter { seasonKey(it) == seasonKey(title) }
+            val key = libraryGroupKey(title)
+            val group = titles.filter { libraryGroupKey(it) == key }
             val parts = group.mapNotNull { library.counts(it) }
             if (parts.isEmpty()) null else parts.sumOf { it.first } to parts.sumOf { it.second }
         }
@@ -154,38 +141,33 @@ fun WatchTab(onExplore: (String?) -> Unit) {
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val updating = jobs.any { it.state == WorkInfo.State.RUNNING }
     ResultEffect<Unit>(resultKey = TopLevelRoute.Watch.reselectEventKey) {
+        selected = null
+        resume = null
         query = ""
         showUpdates = false
         homeReset++
-    }
-    if (showUpdates) {
-        EpisodeUpdatesScreen(
-            releases,
-            updating,
-            { showUpdates = false },
-            { open(it) },
-            { open(it.series, true, it) },
-        ) { group -> Actions(group.first().series, group.size) }
-        return
     }
     val pages = remember(query, reverse, titles, saved, later, revision) {
         val matches = titles.filter { it.anime.title.contains(query.trim(), true) }.let {
             if (reverse) it.reversed() else it
         }
-        val grouped = if (query.isBlank()) groupSeries(matches).map { it.first() } else matches
+        val grouped = groupLibrarySeries(matches).map { it.first() }
         buildList {
             add(HomeShelf(0L, if (query.isBlank()) "All titles" else "Results", grouped))
-            val savedKeys = saved.map { seasonKey(it) }.toSet()
-            val laterKeys = later.map { seasonKey(it) }.toSet()
-            add(HomeShelf(1L, "Watchlist", grouped.filter { seasonKey(it) in laterKeys }))
-            add(HomeShelf(2L, "Library", grouped.filter { seasonKey(it) in savedKeys }))
+            val savedKeys = saved.map { libraryGroupKey(it) }.toSet()
+            val laterKeys = later.map { libraryGroupKey(it) }.toSet()
+            add(HomeShelf(1L, "Watchlist", grouped.filter { libraryGroupKey(it) in laterKeys }))
+            add(HomeShelf(2L, "Library", grouped.filter { libraryGroupKey(it) in savedKeys }))
             val groups = library.playlists(titles)
             groups.forEachIndexed { index, name ->
+                val playlistKeys = titles.filter { name in library.collections(it) }
+                    .map { libraryGroupKey(it) }
+                    .toSet()
                 add(
                     HomeShelf(
                         index + 3L,
                         name,
-                        grouped.filter { name in library.collections(it) },
+                        grouped.filter { libraryGroupKey(it) in playlistKeys },
                     ),
                 )
             }
@@ -256,8 +238,14 @@ fun WatchTab(onExplore: (String?) -> Unit) {
                             )
                         }
                         items(matches, key = { it.key }) { title ->
-                            val counts = library.counts(title)
-                            val detail = counts?.let { "${it.first} episodes · ${it.second} unwatched" }.orEmpty()
+                            val key = libraryGroupKey(title)
+                            val group = titles.filter { libraryGroupKey(it) == key }
+                            val parts = group.mapNotNull { library.counts(it) }
+                            val detail = if (parts.isEmpty()) {
+                                ""
+                            } else {
+                                "${parts.sumOf { it.first }} episodes · ${parts.sumOf { it.second }} unwatched"
+                            }
                             EditorialSearchRow(
                                 title.anime.title,
                                 title.anime.thumbnail_url,
@@ -327,6 +315,41 @@ fun WatchTab(onExplore: (String?) -> Unit) {
                         }
                     },
                 )
+            }
+        }
+    }
+    if (showUpdates && selected == null) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            EpisodeUpdatesScreen(
+                releases,
+                updating,
+                { showUpdates = false },
+                { open(it) },
+                { open(it.series, true, it) },
+            ) { group -> Actions(group.first().series, group.size) }
+        }
+    }
+    // Render WatchBrowser above HomeShelves so closing a title does not unmount shelves or rebind covers.
+    selected?.let { title ->
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            key(title.key) {
+                WatchBrowser(
+                    title,
+                    library,
+                    resume,
+                    onClose = {
+                        selected = null
+                        resume = null
+                        revision++
+                    },
+                    siblings = if (showUpdates) groups.map { it.first().series } else titles,
+                    onSelect = { open(it) },
+                    autoPlay = autoPlay,
+                    onSearch = {
+                        selected = null
+                        onExplore(it)
+                    },
+                ) { player.launch(it) }
             }
         }
     }

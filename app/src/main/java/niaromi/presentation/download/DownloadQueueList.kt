@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import niaromi.data.download.model.Download
 import niaromi.icons.materialsymbols.MaterialSymbols
+import niaromi.icons.materialsymbols.rounded.Close
 import niaromi.icons.materialsymbols.rounded.DragHandle
 import niaromi.icons.materialsymbols.rounded.MoreVert
 import niaromi.presentation.components.DropdownMenu
@@ -56,6 +57,8 @@ import niaromi.presentation.core.components.ListGroupHeader
 import niaromi.presentation.core.components.material.padding
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.ui.download.DownloadQueueSection
+import niaromi.ui.watch.VideoDownloadRecord
+import niaromi.ui.watch.VideoDownloadStatus
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -65,6 +68,7 @@ import tachiyomi.i18n.MR
 @Composable
 fun DownloadQueueList(
     sections: List<DownloadQueueSection>,
+    videoDownloads: List<VideoDownloadRecord> = emptyList(),
     lazyListState: LazyListState,
     contentPadding: PaddingValues,
     onReorder: (List<Download>) -> Unit,
@@ -72,6 +76,7 @@ fun DownloadQueueList(
     onMoveSeries: (Download, toTop: Boolean) -> Unit,
     onCancel: (Download) -> Unit,
     onCancelSeries: (Download) -> Unit,
+    onCancelVideo: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val sectionsState = remember { sections.toMutableStateList() }
@@ -145,6 +150,23 @@ fun DownloadQueueList(
         state = lazyListState,
         contentPadding = contentPadding,
     ) {
+        if (videoDownloads.isNotEmpty()) {
+            item(key = "video-header") {
+                ListGroupHeader(
+                    text = "Video downloads (${videoDownloads.size})",
+                    modifier = Modifier.padding(top = MaterialTheme.padding.small),
+                )
+            }
+            items(
+                items = videoDownloads,
+                key = { "video-${it.episodeKey}" },
+            ) { record ->
+                VideoDownloadRow(
+                    record = record,
+                    onCancel = { onCancelVideo(record.episodeKey) },
+                )
+            }
+        }
         sectionsState.forEach { section ->
             item(key = section.key) {
                 ReorderableItem(reorderableState, section.key, enabled = draggingSectionId == null) { isDragging ->
@@ -490,5 +512,83 @@ private fun Download.pagesProgressFlow() = pagesFlow.flatMapLatest { pages ->
                     totalProgress = states.sumOf { (_, progress) -> progress },
                 )
             }
+    }
+}
+
+@Composable
+private fun VideoDownloadRow(
+    record: VideoDownloadRecord,
+    onCancel: () -> Unit,
+) {
+    val statusText = when (record.status) {
+        VideoDownloadStatus.Queued -> "Queued"
+        VideoDownloadStatus.Downloading -> if (record.progress >= 0) {
+            "Downloading · ${record.progress}%"
+        } else {
+            "Downloading…"
+        }
+        VideoDownloadStatus.Saving -> "Saving stream offline…"
+        VideoDownloadStatus.Failed -> record.error?.let { "Failed · $it" } ?: "Download failed"
+    }
+    val statusColor = if (record.status == VideoDownloadStatus.Failed) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = MaterialTheme.padding.medium,
+                    end = MaterialTheme.padding.extraSmall,
+                    top = MaterialTheme.padding.small,
+                    bottom = MaterialTheme.padding.small,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+            ) {
+                Text(
+                    text = record.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = statusText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = statusColor,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                when {
+                    record.status == VideoDownloadStatus.Failed -> Unit
+                    record.progress >= 0 -> LinearProgressIndicator(
+                        progress = { (record.progress / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = MaterialTheme.padding.extraSmall),
+                    )
+                    else -> LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = MaterialTheme.padding.extraSmall),
+                    )
+                }
+            }
+            IconButton(onClick = onCancel) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Close,
+                    contentDescription = if (record.status == VideoDownloadStatus.Failed) {
+                        "Dismiss download"
+                    } else {
+                        "Cancel download"
+                    },
+                )
+            }
+        }
     }
 }

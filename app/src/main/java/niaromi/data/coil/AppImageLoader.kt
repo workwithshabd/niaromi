@@ -2,6 +2,7 @@ package niaromi.data.coil
 
 import android.content.Context
 import coil3.ImageLoader
+import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
@@ -14,6 +15,7 @@ import niaromi.domain.source.service.SourceManager
 import niaromi.extension.ExtensionManager
 import niaromi.util.system.DeviceUtil
 import niaromi.util.system.animatorDurationScale
+import okio.Path.Companion.toOkioPath
 
 fun createAppImageLoader(
     context: Context,
@@ -51,6 +53,13 @@ fun createAppImageLoader(
         memoryCache(
             MemoryCache.Builder()
                 .maxSizePercent(context, if (isLowRam) 0.15 else 0.22)
+                .build(),
+        )
+        // Store HTTP covers outside volatile cacheDir so Watch covers survive restarts and low-storage trims.
+        diskCache(
+            DiskCache.Builder()
+                .directory(context.filesDir.resolve("image_cache").toOkioPath())
+                .maxSizeBytes(if (isLowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
                 .build(),
         )
 

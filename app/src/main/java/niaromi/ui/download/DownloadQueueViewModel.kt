@@ -1,5 +1,6 @@
 package niaromi.ui.download
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import niaromi.data.download.DownloadManager
 import niaromi.data.download.model.Download
+import niaromi.ui.watch.VideoDownloadRecord
+import niaromi.ui.watch.VideoDownloadStore
+import niaromi.ui.watch.VideoDownloadWorker
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -24,6 +28,7 @@ import kotlin.time.Duration.Companion.seconds
 @ContributesIntoMap(AppScope::class)
 class DownloadQueueViewModel(
     private val downloadManager: DownloadManager,
+    private val context: Context,
 ) : ViewModel() {
 
     val state: StateFlow<List<DownloadQueueSection>> = downloadManager.queueState
@@ -33,6 +38,10 @@ class DownloadQueueViewModel(
                 .map { (source, downloads) -> DownloadQueueSection(source.id, source.name, downloads) }
         }
         .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), emptyList())
+
+    val videoDownloads: StateFlow<List<VideoDownloadRecord>> = VideoDownloadStore.observeQueue(context)
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), emptyList())
 
     val isDownloaderRunning = downloadManager.isDownloaderRunning
@@ -48,6 +57,11 @@ class DownloadQueueViewModel(
 
     fun clearQueue() {
         viewModelScope.launch { downloadManager.clearQueue() }
+        VideoDownloadWorker.cancelAll(context)
+    }
+
+    fun cancelVideo(episodeKey: String) {
+        VideoDownloadWorker.cancel(context, episodeKey)
     }
 
     fun reorder(downloads: List<Download>) {

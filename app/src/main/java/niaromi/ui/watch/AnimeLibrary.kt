@@ -144,9 +144,27 @@ internal fun episodeKey(titleKey: String, episode: SEpisode): String =
 internal val AnimePlugin.legacy: Boolean
     get() = info.versionName.orEmpty().let { it.startsWith("14.") || it.startsWith("1.4.") }
 
+// Hoster detection adapted from https://github.com/aniyomiorg/aniyomi (Apache-2.0).
+private fun checkHasHosters(source: AnimeHttpSource): Boolean {
+    var current: Class<*>? = source.javaClass
+    while (current != null) {
+        if (current == AnimeHttpSource::class.java || current == AnimeSource::class.java) {
+            return false
+        }
+        if (current.declaredMethods.any {
+                it.name in listOf("getHosterList", "hosterListRequest", "hosterListParse")
+            }
+        ) {
+            return true
+        }
+        current = current.superclass
+    }
+    return false
+}
+
 @Suppress("DEPRECATION")
 internal suspend fun AnimeSource.streams(episode: SEpisode, legacy: Boolean): List<Hoster> {
-    if (!legacy) {
+    if (!legacy && (this !is AnimeHttpSource || checkHasHosters(this))) {
         try {
             val hosts = getHosterList(episode)
             return if (this is AnimeHttpSource) hosts.sortHosters() else hosts
@@ -176,7 +194,18 @@ internal suspend fun AnimeSource.videos(
     hosts.forEachIndexed { index, host ->
         launch {
             val result = try {
-                val list = host.videoList ?: source.getVideoList(host)
+                val rawList = host.videoList ?: source.getVideoList(host)
+                val list = if (source is AnimeHttpSource) {
+                    rawList.map { video ->
+                        if (video.videoUrl == "null") {
+                            video.copy(videoUrl = source.getVideoUrl(video))
+                        } else {
+                            video
+                        }
+                    }
+                } else {
+                    rawList
+                }
                 val sorted = if (source is AnimeHttpSource) with(source) { list.sortVideos() } else list
                 if (quickPlay && sorted.any { it.preferred }) {
                     try {

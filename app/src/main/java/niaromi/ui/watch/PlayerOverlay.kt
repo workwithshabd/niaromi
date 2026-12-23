@@ -3,6 +3,8 @@ package niaromi.ui.watch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +21,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import niaromi.icons.materialsymbols.MaterialSymbols
+import niaromi.icons.materialsymbols.rounded.Check
 import niaromi.icons.materialsymbols.rounded.Close
 import niaromi.icons.materialsymbols.rounded.Crop
 import niaromi.icons.materialsymbols.rounded.Download
@@ -68,6 +77,25 @@ import niaromi.icons.materialsymbols.rounded.Settings
 import niaromi.icons.materialsymbols.roundedfilled.Pause
 import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
 import kotlin.math.roundToInt
+
+internal sealed interface PlayerSheet {
+    data class Choices(
+        val title: String,
+        val options: List<String>,
+        val selectedIndex: Int = -1,
+        val onSelect: (Int) -> Unit,
+    ) : PlayerSheet
+
+    data class Episodes(
+        val title: String,
+        val seasons: List<Pair<String, Boolean>>,
+        val episodes: List<Pair<String, Boolean>>,
+        val loading: Boolean = false,
+        val error: String? = null,
+        val onSeasonSelect: (Int) -> Unit,
+        val onEpisodeSelect: (Int) -> Unit,
+    ) : PlayerSheet
+}
 
 internal class PlayerHud {
     var visible by mutableStateOf(true)
@@ -102,7 +130,10 @@ internal fun PlayerOverlay(
     zoomLevel: Float,
     volume: Float,
     canDownload: Boolean,
+    isDownloading: Boolean = false,
     hasEpisodes: Boolean = false,
+    sheet: PlayerSheet? = null,
+    onDismissSheet: () -> Unit = {},
     chooseQuality: () -> Unit,
     cycleFit: () -> Unit,
     onZoomChange: (Float) -> Unit,
@@ -253,10 +284,14 @@ internal fun PlayerOverlay(
                                     modifier = Modifier.size(38.dp),
                                 ) {
                                     Icon(
-                                        MaterialSymbols.Rounded.Download,
-                                        "Save offline",
+                                        if (isDownloading) {
+                                            MaterialSymbols.Rounded.Close
+                                        } else {
+                                            MaterialSymbols.Rounded.Download
+                                        },
+                                        if (isDownloading) "Cancel download" else "Save offline",
                                         Modifier.size(20.dp),
-                                        Color.White,
+                                        if (isDownloading) Ice else Color.White,
                                     )
                                 }
                             }
@@ -494,6 +529,209 @@ internal fun PlayerOverlay(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+
+            AnimatedVisibility(
+                visible = sheet != null,
+                enter = fadeIn() + scaleIn(initialScale = 0.94f),
+                exit = fadeOut() + scaleOut(targetScale = 0.94f),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                sheet?.let { activeSheet ->
+                    PlayerSheetDialog(sheet = activeSheet, onDismiss = onDismissSheet)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerSheetDialog(
+    sheet: PlayerSheet,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            )
+            .windowInsetsPadding(WindowInsets.displayCutout)
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 300.dp, max = 460.dp)
+                .fillMaxWidth(0.76f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xF012151E))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(vertical = 12.dp),
+        ) {
+            val headerTitle = when (sheet) {
+                is PlayerSheet.Choices -> sheet.title
+                is PlayerSheet.Episodes -> sheet.title
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = headerTitle,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                    Icon(MaterialSymbols.Rounded.Close, "Close", Modifier.size(18.dp), Color.White.copy(alpha = 0.85f))
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.08f)),
+            )
+            when (sheet) {
+                is PlayerSheet.Choices -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.72f)
+                            .padding(vertical = 6.dp),
+                    ) {
+                        itemsIndexed(sheet.options) { index, label ->
+                            val selected = index == sheet.selectedIndex
+                            PlayerSheetRow(
+                                label = label,
+                                selected = selected,
+                                onClick = { sheet.onSelect(index) },
+                            )
+                        }
+                    }
+                }
+                is PlayerSheet.Episodes -> {
+                    if (sheet.seasons.size > 1) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(sheet.seasons) { index, (label, selected) ->
+                                val bg = if (selected) Ice else Color.White.copy(alpha = 0.08f)
+                                val fg = if (selected) Color(0xFF0A1412) else Color.White
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(bg)
+                                        .border(
+                                            1.dp,
+                                            if (selected) Ice else Color.White.copy(alpha = 0.14f),
+                                            CircleShape,
+                                        )
+                                        .clickable(enabled = !sheet.loading) {
+                                            if (!selected) sheet.onSeasonSelect(index)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = fg,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    when {
+                        sheet.loading -> {
+                            Box(
+                                Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(color = Ice, strokeWidth = 2.5.dp)
+                            }
+                        }
+                        sheet.error != null -> {
+                            Text(
+                                text = sheet.error,
+                                color = Color(0xFFFFB4AB),
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                            )
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(0.68f)
+                                    .padding(vertical = 4.dp),
+                            ) {
+                                itemsIndexed(sheet.episodes) { index, (label, current) ->
+                                    PlayerSheetRow(
+                                        label = label,
+                                        selected = current,
+                                        onClick = { sheet.onEpisodeSelect(index) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerSheetRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Ice.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Ice else Color.White,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(
+                imageVector = MaterialSymbols.Rounded.Check,
+                contentDescription = null,
+                tint = Ice,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

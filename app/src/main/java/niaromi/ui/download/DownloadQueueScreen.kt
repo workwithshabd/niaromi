@@ -51,8 +51,9 @@ fun DownloadQueueScreen() {
     val navigator = LocalNavigator.current
     val viewModel = metroViewModel<DownloadQueueViewModel>()
     val downloadList by viewModel.state.collectAsStateWithLifecycle()
+    val videoDownloads by viewModel.videoDownloads.collectAsStateWithLifecycle()
     val downloadCount by remember {
-        derivedStateOf { downloadList.sumOf { it.downloads.size } }
+        derivedStateOf { downloadList.sumOf { it.downloads.size } + videoDownloads.size }
     }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -104,7 +105,7 @@ fun DownloadQueueScreen() {
                 },
                 navigateUp = navigator::pop,
                 actions = {
-                    if (downloadList.isNotEmpty()) {
+                    if (downloadList.isNotEmpty() || videoDownloads.isNotEmpty()) {
                         var sortExpanded by remember { mutableStateOf(false) }
                         val onDismissRequest = { sortExpanded = false }
                         DropdownMenu(
@@ -164,17 +165,23 @@ fun DownloadQueueScreen() {
                         }
 
                         AppBarActions(
-                            listOf(
-                                AppBar.Action(
-                                    title = stringResource(MR.strings.action_sort),
-                                    icon = MaterialSymbols.AutoMirroredRounded.Sort,
-                                    onClick = { sortExpanded = true },
-                                ),
-                                AppBar.OverflowAction(
-                                    title = stringResource(MR.strings.action_cancel_all),
-                                    onClick = { viewModel.clearQueue() },
-                                ),
-                            ),
+                            buildList {
+                                if (downloadList.isNotEmpty()) {
+                                    add(
+                                        AppBar.Action(
+                                            title = stringResource(MR.strings.action_sort),
+                                            icon = MaterialSymbols.AutoMirroredRounded.Sort,
+                                            onClick = { sortExpanded = true },
+                                        ),
+                                    )
+                                }
+                                add(
+                                    AppBar.OverflowAction(
+                                        title = stringResource(MR.strings.action_cancel_all),
+                                        onClick = { viewModel.clearQueue() },
+                                    ),
+                                )
+                            },
                         )
                     }
                 },
@@ -215,7 +222,7 @@ fun DownloadQueueScreen() {
             )
         },
     ) { contentPadding ->
-        if (downloadList.isEmpty()) {
+        if (downloadList.isEmpty() && videoDownloads.isEmpty()) {
             EmptyScreen(
                 stringRes = MR.strings.information_no_downloads,
                 modifier = Modifier.padding(contentPadding),
@@ -225,6 +232,7 @@ fun DownloadQueueScreen() {
 
         DownloadQueueList(
             sections = downloadList,
+            videoDownloads = videoDownloads,
             lazyListState = rememberLazyListState(),
             contentPadding = contentPadding,
             onReorder = viewModel::reorder,
@@ -232,6 +240,7 @@ fun DownloadQueueScreen() {
             onMoveSeries = viewModel::moveSeries,
             onCancel = { viewModel.cancel(listOf(it)) },
             onCancelSeries = viewModel::cancelSeries,
+            onCancelVideo = viewModel::cancelVideo,
             modifier = Modifier.nestedScroll(nestedScrollConnection),
         )
     }

@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -39,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.navigation3.runtime.result.LocalResultEventBus
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -58,6 +60,7 @@ import niaromi.core.navigation.LocalNavigator
 import niaromi.core.navigation.WebViewRoute
 import niaromi.presentation.core.util.isTabletUi
 import niaromi.ui.browse.extension.details.SourcePreferencesScreen
+import niaromi.ui.home.ShowBottomNavEvent
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private sealed class Page(val label: String) {
@@ -73,7 +76,9 @@ private sealed class Page(val label: String) {
         val restored = cached
         var episodes by mutableStateOf(cached?.episodes)
         var seasons by mutableStateOf(cached?.seasons)
-        var activeSeason by mutableStateOf<SAnime?>(cached?.seasons?.firstOrNull())
+        var activeSeason by mutableStateOf<SAnime?>(
+            cached?.seasons?.find { it.url == cached.activeSeasonUrl } ?: cached?.seasons?.firstOrNull(),
+        )
     }
 }
 
@@ -99,6 +104,11 @@ internal fun WatchBrowser(
     play: (Intent) -> Unit,
 ) {
     val context = LocalContext.current
+    val resultEventBus = LocalResultEventBus.current
+    DisposableEffect(resultEventBus) {
+        resultEventBus.sendResult(ShowBottomNavEvent(false))
+        onDispose { resultEventBus.sendResult(ShowBottomNavEvent(true)) }
+    }
     val history = remember { WatchHistory(context) }
     var pending by remember { mutableStateOf(resume) }
     var startNext by remember { mutableStateOf(autoPlay) }
@@ -123,12 +133,17 @@ internal fun WatchBrowser(
     }
     val episodes = (page as? Page.Details)?.episodes
     val seasons = (page as? Page.Details)?.seasons
+    val activeSeason = (page as? Page.Details)?.activeSeason
     val saved = remember(page, revision) { page is Page.Details && library.saved(page.title) }
-    LaunchedEffect(page, episodes, seasons, saved) {
+    LaunchedEffect(page, episodes, seasons, activeSeason, saved) {
         if (page is Page.Details && saved && (episodes != null || seasons != null)) {
-            if (episodes === page.restored?.episodes && seasons === page.restored?.seasons) return@LaunchedEffect
+            if (episodes === page.restored?.episodes && seasons === page.restored?.seasons &&
+                activeSeason?.url == page.restored?.activeSeasonUrl
+            ) {
+                return@LaunchedEffect
+            }
             withContext(Dispatchers.IO) {
-                library.lists.save(page.title, EpisodeList(episodes, seasons))
+                library.lists.save(page.title, EpisodeList(episodes, seasons, activeSeason?.url))
             }
         }
     }
@@ -397,8 +412,8 @@ internal fun WatchBrowser(
 
     if (page is Page.Details) {
         val relatedSeasons = remember(siblings, page.title.key) {
-            val targetKey = seasonKey(page.title)
-            val matches = siblings.filter { seasonKey(it) == targetKey }
+            val targetKey = libraryGroupKey(page.title)
+            val matches = siblings.filter { libraryGroupKey(it) == targetKey }
             if (matches.any { it.key == page.title.key }) matches else matches + page.title
         }.sortedWith(
             compareBy<AnimeTitle> { it.anime.season_number.takeIf { n -> n > 0 } ?: Double.MAX_VALUE }

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +60,7 @@ import kotlinx.coroutines.withContext
 import niaromi.app.di.appGraph
 import niaromi.core.navigation.LocalNavigator
 import niaromi.core.navigation.WebViewRoute
+import niaromi.data.download.model.Download
 import niaromi.domain.chapter.model.Chapter
 import niaromi.domain.track.model.AutoTrackState
 import niaromi.icons.materialsymbols.MaterialSymbols
@@ -71,6 +75,8 @@ import niaromi.presentation.manga.DetailTopBar
 import niaromi.presentation.manga.EditorialDetailCount
 import niaromi.presentation.manga.EditorialDetailHero
 import niaromi.presentation.manga.MangaEditorialChapterRow
+import niaromi.presentation.manga.components.ChapterDownloadAction
+import niaromi.presentation.manga.components.ChapterDownloadIndicator
 import niaromi.presentation.manga.components.ExpandableMangaDescription
 import niaromi.presentation.manga.components.MangaActionButton
 import niaromi.presentation.manga.components.MangaCover
@@ -104,6 +110,8 @@ internal fun VideoDetails(
     val context = LocalContext.current
     val navigator = LocalNavigator.current
     val downloads = remember(context) { VideoDownloadStore(context) }
+    val activeJobs by remember(context) { VideoDownloadStore.observeQueue(context) }.collectAsState(emptyList())
+    val activeJobByKey = remember(activeJobs) { activeJobs.associateBy { it.episodeKey } }
     var saved by remember { mutableStateOf(library.contains(title)) }
     var later by remember { mutableStateOf(library.contains(title, true)) }
     var notes by remember { mutableStateOf(library.notes(title)) }
@@ -116,14 +124,18 @@ internal fun VideoDetails(
     LaunchedEffect(title.key, refresh, source) {
         if (source == null) return@LaunchedEffect
         val anime = title.anime
+        if (source is AnimeHttpSource) {
+            val home = source.getHomeUrl().toHttpUrlOrNull()
+            link = home?.resolve(anime.url)?.takeIf {
+                it.isHttps && it.host == home.host && it.query == null && it.username.isEmpty() &&
+                    it.password.isEmpty()
+            }?.toString()
+        }
+        val alreadyInitialized = refresh == 0 && (
+            anime.initialized || (library.saved(title) && !details.thumbnail_url.isNullOrBlank())
+            )
+        if (alreadyInitialized) return@LaunchedEffect
         try {
-            if (source is AnimeHttpSource) {
-                val home = source.getHomeUrl().toHttpUrlOrNull()
-                link = home?.resolve(anime.url)?.takeIf {
-                    it.isHttps && it.host == home.host && it.query == null && it.username.isEmpty() &&
-                        it.password.isEmpty()
-                }?.toString()
-            }
             details = withContext(Dispatchers.IO) {
                 if (anime.fetch_type == FetchType.Seasons) {
                     source.getAnimeSeasonUpdate(anime.copy(), emptyList(), true, false).anime
@@ -184,26 +196,32 @@ internal fun VideoDetails(
         saved = !saved
         library.metadata(title, details)
         onChanged()
-        if (adding && source != null) {
+        if (adding) {
             val rootName = baseTitle(name)
+            val targetKey = seasonKey(title)
             scope.launch {
                 val added = withContext(Dispatchers.IO) {
                     val discovered = mutableListOf<SAnime>()
-                    if (source.supportsRelatedAnime) {
-                        runCatching { source.getRelatedAnimeList(title.anime) }
+                    siblings.filter { seasonKey(it) == targetKey && it.key != title.key }
+                        .mapTo(discovered) { it.anime }
+                    if (source != null) {
+                        if (source.supportsRelatedAnime) {
+                            runCatching { source.getRelatedAnimeList(title.anime) }
+                                .getOrNull()
+                                ?.flatMap { it.animes }
+                                ?.filter { baseTitle(it.title).equals(rootName, true) && it.url != title.anime.url }
+                                ?.let(discovered::addAll)
+                        }
+                        runCatching { source.getSearchAnime(1, rootName, AnimeFilterList()).animes }
                             .getOrNull()
-                            ?.flatMap { it.animes }
                             ?.filter { baseTitle(it.title).equals(rootName, true) && it.url != title.anime.url }
                             ?.let(discovered::addAll)
                     }
-                    runCatching { source.getSearchAnime(1, rootName, AnimeFilterList()).animes }
-                        .getOrNull()
-                        ?.filter { baseTitle(it.title).equals(rootName, true) && it.url != title.anime.url }
-                        ?.let(discovered::addAll)
                     discovered.distinctBy { it.url }.mapNotNull { candidate ->
                         val item = AnimeTitle(title.pkg, title.sourceId, candidate)
                         if (!library.contains(item)) {
                             library.toggle(item)
+                            library.metadata(item, candidate)
                             item
                         } else {
                             null
@@ -232,7 +250,12 @@ internal fun VideoDetails(
         onRefresh()
     }
     val watchLabel = if (later) "On watchlist" else "Watchlist"
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding(),
+    ) {
         DetailTopBar(
             categoryHeading = if (scrolled) {
                 name
@@ -302,7 +325,7 @@ internal fun VideoDetails(
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 104.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
             ) {
                 item {
                     EditorialDetailHero(
@@ -387,11 +410,33 @@ internal fun VideoDetails(
                 items(shown) { ep ->
                     val epKey = id(ep)
                     val seconds = remember(ep, revision) { history.position(epKey) / 1000 }
-                    val offline = remember(ep, revision) { downloads.isDownloaded(epKey) }
+                    val offline = remember(ep, revision, activeJobs) { downloads.isDownloaded(epKey) }
+                    val job = activeJobByKey[epKey]
+                    val dlBadge = when {
+                        offline -> "Offline"
+                        job?.status == VideoDownloadStatus.Queued -> "Queued"
+                        job?.status == VideoDownloadStatus.Saving -> "Saving…"
+                        job?.status == VideoDownloadStatus.Downloading ->
+                            if (job.progress >= 0) "Downloading ${job.progress}%" else "Downloading…"
+                        job?.status == VideoDownloadStatus.Failed -> "Download failed"
+                        else -> null
+                    }
                     val prefix = listOfNotNull(
-                        if (offline) "Offline" else null,
+                        dlBadge,
                         if (seconds > 0) playerTime(seconds) else null,
                     ).joinToString(" · ")
+                    val isActiveDownload = job?.status == VideoDownloadStatus.Queued ||
+                        job?.status == VideoDownloadStatus.Downloading ||
+                        job?.status == VideoDownloadStatus.Saving
+                    val indicatorState = when {
+                        offline -> Download.State.DOWNLOADED
+                        job?.status == VideoDownloadStatus.Queued -> Download.State.QUEUE
+                        job?.status == VideoDownloadStatus.Downloading ||
+                            job?.status == VideoDownloadStatus.Saving -> Download.State.DOWNLOADING
+                        job?.status == VideoDownloadStatus.Failed -> Download.State.ERROR
+                        else -> Download.State.NOT_DOWNLOADED
+                    }
+                    val indicatorProgress = job?.progress?.coerceIn(0, 100) ?: 0
                     MangaEditorialChapterRow(
                         Chapter.create().copy(
                             name = if (prefix.isNotEmpty()) "$prefix · ${ep.name}" else ep.name,
@@ -401,6 +446,49 @@ internal fun VideoDetails(
                         ),
                         onClick = { play(ep) },
                         onLongClick = { action = ep },
+                        trailingContent = {
+                            ChapterDownloadIndicator(
+                                enabled = true,
+                                downloadStateProvider = { indicatorState },
+                                downloadProgressProvider = { indicatorProgress },
+                                onClick = { dlAction ->
+                                    when (dlAction) {
+                                        ChapterDownloadAction.START,
+                                        ChapterDownloadAction.START_NOW,
+                                        -> if (!offline && !isActiveDownload) download(ep)
+                                        ChapterDownloadAction.CANCEL -> {
+                                            VideoDownloadWorker.cancel(context, epKey)
+                                            onChanged()
+                                        }
+                                        ChapterDownloadAction.DELETE -> {
+                                            downloads.remove(epKey)
+                                            onChanged()
+                                        }
+                                    }
+                                },
+                            )
+                        },
+                        bottomContent = if (isActiveDownload && job != null) {
+                            {
+                                val barModifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .height(3.dp)
+                                if (job.status == VideoDownloadStatus.Queued ||
+                                    job.status == VideoDownloadStatus.Saving ||
+                                    job.progress < 0
+                                ) {
+                                    LinearProgressIndicator(modifier = barModifier)
+                                } else {
+                                    LinearProgressIndicator(
+                                        progress = { (job.progress / 100f).coerceIn(0f, 1f) },
+                                        modifier = barModifier,
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
                 if (shown.isEmpty() && seasons.isNullOrEmpty() && !loading && (episodes != null || seasons != null)) {
@@ -420,15 +508,32 @@ internal fun VideoDetails(
                     play(episode)
                 }) { Text("Play") }
                 val offline = downloads.isDownloaded(key)
+                val job = activeJobByKey[key]
+                val isDownloading = job?.status == VideoDownloadStatus.Queued ||
+                    job?.status == VideoDownloadStatus.Downloading ||
+                    job?.status == VideoDownloadStatus.Saving
                 TextButton(onClick = {
                     action = null
-                    if (offline) {
-                        downloads.remove(key)
-                        onChanged()
-                    } else {
-                        download(episode)
+                    when {
+                        offline -> {
+                            downloads.remove(key)
+                            onChanged()
+                        }
+                        isDownloading -> {
+                            VideoDownloadWorker.cancel(context, key)
+                            onChanged()
+                        }
+                        else -> download(episode)
                     }
-                }) { Text(if (offline) "Delete download" else "Download offline") }
+                }) {
+                    Text(
+                        when {
+                            offline -> "Delete download"
+                            isDownloading -> "Cancel download"
+                            else -> "Download offline"
+                        },
+                    )
+                }
                 TextButton(onClick = {
                     val mark = episode !in watched
                     val number = trackedNumber(episode.episode_number)

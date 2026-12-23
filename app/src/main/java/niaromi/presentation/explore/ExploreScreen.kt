@@ -89,6 +89,7 @@ import niaromi.ui.explore.SourceFilterItem
 import niaromi.ui.explore.VideoCatalog
 import niaromi.ui.explore.mixExplore
 import niaromi.ui.watch.AnimeTitle
+import niaromi.ui.watch.groupSeries
 
 private val ExploreBg: Color
     @Composable get() = MaterialTheme.colorScheme.background
@@ -176,11 +177,13 @@ internal fun ExploreScreen(
     val visible = selected?.let { listOf(it) } ?: videos
     val rows = remember(manga, visible, visible.map { it.titles }) {
         val books = manga.map { Result.Book(it) }
+        val groupedBySource = visible.associate { it.id to groupSeries(it.titles).map { g -> g.first() } }
         val shows = visible.groupBy { it.preferred }.toSortedMap(reverseOrder()).values.flatMap { sources ->
+            val maxLen = sources.maxOfOrNull { groupedBySource[it.id]?.size ?: 0 } ?: 0
             buildList {
-                for (i in 0 until sources.maxOf { it.titles.size }) {
+                for (i in 0 until maxLen) {
                     sources.forEach { source ->
-                        source.titles.getOrNull(i)?.let { add(Result.Video(it, source)) }
+                        groupedBySource[source.id]?.getOrNull(i)?.let { add(Result.Video(it, source)) }
                     }
                 }
             }
