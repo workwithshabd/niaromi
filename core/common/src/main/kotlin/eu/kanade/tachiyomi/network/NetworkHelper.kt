@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import kotlinx.coroutines.CoroutineScope
 import niaromi.core.metro.AppCoroutineScope
 import okhttp3.Cache
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import java.io.File
@@ -29,6 +30,8 @@ class NetworkHelper(
     private fun clientBuilder(): OkHttpClient.Builder = run {
         val builder = OkHttpClient.Builder()
             .cookieJar(cookieJar)
+            .dns(Ipv4FirstDns(Dns.SYSTEM))
+            .retryOnConnectionFailure(true)
             .connectTimeout(30.seconds)
             .readTimeout(30.seconds)
             .callTimeout(2.minutes)

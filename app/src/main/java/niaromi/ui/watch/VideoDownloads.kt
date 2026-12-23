@@ -335,6 +335,7 @@ class VideoDownloadWorker(
             }
             report(VideoDownloadStatus.Downloading, -1, "Starting download…")
             var resolvedSource: AnimeHttpSource? = null
+            var streamSession: StreamSession? = null
             var rawUrl = inputUrl
             var headersJson = inputHeadersJson
             var rawAudio = inputAudio
@@ -358,125 +359,208 @@ class VideoDownloadWorker(
                 val hosts = source.streams(ep, legacy)
                 val videos = source.videos(hosts, quickPlay = true)
                 check(videos.isNotEmpty()) { "No streams for this episode" }
-                val session = StreamSession(source, videos)
-                session.start(kbps, maxHeight)
-                val activeVideo = session.activeVideo
-                rawUrl = activeVideo.videoUrl
-                headersJson = encodeHeaders(activeVideo.headers)
-                rawAudio = activeVideo.audioTracks.firstOrNull {
+                streamSession = StreamSession(source, videos).also { it.start(kbps, maxHeight) }
+            }
+
+            fun applyVideo(video: Video) {
+                rawUrl = video.videoUrl
+                headersJson = encodeHeaders(video.headers)
+                rawAudio = video.audioTracks.firstOrNull {
                     it.url.startsWith("http://") || it.url.startsWith("https://")
                 }?.url
                 subtitlesJson = encodePairList(
-                    activeVideo.subtitleTracks
+                    video.subtitleTracks
                         .filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
                         .map { it.url to it.lang },
                 )
-                streamArgsJson = encodePairList(activeVideo.ffmpegStreamArgs)
-                videoArgsJson = encodePairList(activeVideo.ffmpegVideoArgs)
-                localServer = activeVideo.usesHttpServer()
+                streamArgsJson = encodePairList(video.ffmpegStreamArgs)
+                videoArgsJson = encodePairList(video.ffmpegVideoArgs)
+                localServer = video.usesHttpServer()
             }
-            val finalRawUrl = rawUrl?.takeIf { it.isNotBlank() } ?: error("Stream URL unavailable")
-            if (localServer && !seriesEncoded.isNullOrBlank()) {
-                val httpSource = resolvedSource ?: run {
-                    val animeTitle = decodeTitle(seriesEncoded)
-                    val extensions = AnimeExtensions(applicationContext)
-                    val plugin = extensions.installed().first { it.pkg == animeTitle.pkg && extensions.trusted(it) }
-                    extensions.sources(plugin).first { it.id == animeTitle.sourceId } as AnimeHttpSource
-                }
-                val local = httpSource.createHttpServer()
-                if (local != null) {
-                    server = local
-                    if (!local.isRunning()) local.start()
-                }
-            }
-            val port = server?.listeningPort?.takeIf { it > 0 }
-            fun rewrite(url: String): String =
-                if (port != null) {
-                    url.replace(LOCAL_PLACEHOLDER, "http://127.0.0.1:$port")
-                } else {
-                    url
-                }
+            streamSession?.activeVideo?.let(::applyVideo)
 
-            val url = rewrite(finalRawUrl)
-            val audioUrl = rawAudio?.let(::rewrite)
-            val headerMap = parseHeaders(headersJson)
-            val streamArgs = parsePairList(streamArgsJson)
-            val videoArgs = parsePairList(videoArgsJson)
-            val subtitleTracks = parsePairList(subtitlesJson).map { (subUrl, lang) -> rewrite(subUrl) to lang }
-            val localSubs = if (subtitleTracks.isNotEmpty()) {
-                downloadSubtitles(subtitleTracks, headerMap, subsDir)
-            } else {
-                emptyList()
-            }
-            val lower = url.substringBefore('?').lowercase()
-            val isHls = lower.endsWith(".m3u8") || lower.endsWith(".m3u")
-            val isDash = lower.endsWith(".mpd")
-            val isSeparateAudio = audioUrl != null
-            val adaptive = isHls || isDash || isSeparateAudio || localServer
-            val urlSummary = url.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}:${it.port}${it.encodedPath}" }
-                ?: url.substringBefore('?')
-            logcat(LogPriority.INFO) {
-                "VideoDownload start '$title' url=$urlSummary adaptive=$adaptive hls=$isHls dash=$isDash " +
-                    "audio=$isSeparateAudio subs=${localSubs.size} localServer=$localServer"
-            }
+            val hlsDir = File(mp4Temp.parentFile, "${mp4Temp.nameWithoutExtension}.hls")
+            val dashDir = File(mp4Temp.parentFile, "${mp4Temp.nameWithoutExtension}.dash")
+            var succeeded = false
+            var resultFile: File? = null
+            var targetExt = "mp4"
+            var lastError: Throwable? = null
 
-            val resultFile: File
-            val targetExt: String
-            if (!adaptive && localSubs.isEmpty()) {
-                targetExt = "mp4"
-                resultFile = mp4Temp
-                var lastReportedAt = 0L
-                downloadDirect(url, headerMap, mp4Temp) { percent ->
-                    val now = System.currentTimeMillis()
-                    if (percent == 100 || now - lastReportedAt >= 500L) {
-                        lastReportedAt = now
-                        report(
-                            VideoDownloadStatus.Downloading,
-                            percent,
-                            if (percent != null) "Downloading… $percent%" else "Downloading…",
-                        )
-                    }
-                }
-            } else if (isDash && (url.startsWith("https://") || url.startsWith("http://"))) {
-                val dashDir = File(mp4Temp.parentFile, "${mp4Temp.nameWithoutExtension}.dash")
+            while (true) {
                 try {
-                    val lastReportedAt = AtomicLong(0L)
-                    val dashResult = downloadDashToLocal(url, headerMap, dashDir) { percent, bytes ->
-                        val now = System.currentTimeMillis()
-                        val prev = lastReportedAt.get()
-                        if (percent == 100 || (now - prev >= 500L && lastReportedAt.compareAndSet(prev, now))) {
-                            val mb = "%.1f".format(bytes / (1024.0 * 1024.0))
-                            val label = if (percent >= 0) {
-                                "Downloading… $percent% ($mb MB)"
-                            } else {
-                                "Downloading… $mb MB"
+                    val finalRawUrl = rawUrl?.takeIf { it.isNotBlank() } ?: error("Stream URL unavailable")
+                    if (localServer && !seriesEncoded.isNullOrBlank()) {
+                        val httpSource = resolvedSource ?: run {
+                            val animeTitle = decodeTitle(seriesEncoded)
+                            val extensions = AnimeExtensions(applicationContext)
+                            val plugin = extensions.installed().first {
+                                it.pkg == animeTitle.pkg && extensions.trusted(it)
                             }
-                            report(VideoDownloadStatus.Downloading, percent.takeIf { it >= 0 }, label)
+                            extensions.sources(plugin).first { it.id == animeTitle.sourceId } as AnimeHttpSource
+                        }
+                        if (server == null) {
+                            val local = httpSource.createHttpServer()
+                            if (local != null) {
+                                server = local
+                                if (!local.isRunning()) local.start()
+                            }
                         }
                     }
-                    if (dashResult != null) {
-                        val separateAudioPath = if (dashResult.audio != null) {
-                            dashResult.audio.absolutePath
+                    val port = server?.listeningPort?.takeIf { it > 0 }
+                    fun rewrite(u: String): String =
+                        if (port != null) {
+                            u.replace(LOCAL_PLACEHOLDER, "http://127.0.0.1:$port")
                         } else {
-                            audioUrl
+                            u
                         }
-                        val audioIsRemote = separateAudioPath?.let {
-                            it.startsWith("http://") || it.startsWith("https://")
-                        } == true
+
+                    val url = rewrite(finalRawUrl)
+                    val audioUrl = rawAudio?.let(::rewrite)
+                    val headerMap = parseHeaders(headersJson)
+                    val streamArgs = parsePairList(streamArgsJson)
+                    val videoArgs = parsePairList(videoArgsJson)
+                    val subtitleTracks = parsePairList(subtitlesJson).map { (subUrl, lang) -> rewrite(subUrl) to lang }
+                    val localSubs = if (subtitleTracks.isNotEmpty()) {
+                        downloadSubtitles(subtitleTracks, headerMap, subsDir)
+                    } else {
+                        emptyList()
+                    }
+                    val lower = url.substringBefore('?').lowercase()
+                    val isHls = lower.endsWith(".m3u8") || lower.endsWith(".m3u")
+                    val isDash = lower.endsWith(".mpd")
+                    val isSeparateAudio = audioUrl != null
+                    val adaptive = isHls || isDash || isSeparateAudio || localServer
+                    val urlSummary =
+                        url.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}:${it.port}${it.encodedPath}" }
+                            ?: url.substringBefore('?')
+                    logcat(LogPriority.INFO) {
+                        "VideoDownload start '$title' url=$urlSummary adaptive=$adaptive hls=$isHls dash=$isDash " +
+                            "audio=$isSeparateAudio subs=${localSubs.size} localServer=$localServer"
+                    }
+
+                    if (!adaptive && localSubs.isEmpty()) {
+                        targetExt = "mp4"
+                        resultFile = mp4Temp
+                        var lastReportedAt = 0L
+                        downloadDirect(url, headerMap, mp4Temp) { percent ->
+                            val now = System.currentTimeMillis()
+                            if (percent == 100 || now - lastReportedAt >= 500L) {
+                                lastReportedAt = now
+                                report(
+                                    VideoDownloadStatus.Downloading,
+                                    percent,
+                                    if (percent != null) "Downloading… $percent%" else "Downloading…",
+                                )
+                            }
+                        }
+                    } else if (isDash && (url.startsWith("https://") || url.startsWith("http://"))) {
+                        val lastReportedAt = AtomicLong(0L)
+                        val dashResult = downloadDashToLocal(url, headerMap, dashDir) { percent, bytes ->
+                            val now = System.currentTimeMillis()
+                            val prev = lastReportedAt.get()
+                            if (percent == 100 || (now - prev >= 500L && lastReportedAt.compareAndSet(prev, now))) {
+                                val mb = "%.1f".format(bytes / (1024.0 * 1024.0))
+                                val label = if (percent >= 0) {
+                                    "Downloading… $percent% ($mb MB)"
+                                } else {
+                                    "Downloading… $mb MB"
+                                }
+                                report(VideoDownloadStatus.Downloading, percent.takeIf { it >= 0 }, label)
+                            }
+                        }
+                        if (dashResult != null) {
+                            val separateAudioPath = if (dashResult.audio != null) {
+                                dashResult.audio.absolutePath
+                            } else {
+                                audioUrl
+                            }
+                            val audioIsRemote = separateAudioPath?.let {
+                                it.startsWith("http://") || it.startsWith("https://")
+                            } == true
+                            report(VideoDownloadStatus.Saving, 100, "Finalizing video…")
+                            val remuxed = remuxWithFallbacks(
+                                url = dashResult.video.absolutePath,
+                                audioUrl = separateAudioPath,
+                                headers = if (audioIsRemote) headerMap else emptyMap(),
+                                mp4Temp = mp4Temp,
+                                mkvTemp = mkvTemp,
+                                isHls = false,
+                                caFile = if (audioIsRemote) ensureCaBundle(applicationContext) else null,
+                                localOnly = !audioIsRemote,
+                                subtitles = localSubs,
+                                streamArgs = streamArgs,
+                                videoArgs = videoArgs,
+                                knownDurationMs = dashResult.durationMs,
+                                onProgress = { pct, _ ->
+                                    report(
+                                        VideoDownloadStatus.Saving,
+                                        pct,
+                                        if (pct >= 0) "Finalizing… $pct%" else "Finalizing…",
+                                    )
+                                },
+                            )
+                            resultFile = remuxed.first
+                            targetExt = remuxed.second
+                        } else {
+                            report(VideoDownloadStatus.Downloading, null, "Preparing stream…")
+                            val caFile = ensureCaBundle(applicationContext)
+                            var lastAt = 0L
+                            val remuxed = remuxWithFallbacks(
+                                url = url,
+                                audioUrl = audioUrl,
+                                headers = headerMap,
+                                mp4Temp = mp4Temp,
+                                mkvTemp = mkvTemp,
+                                isHls = false,
+                                caFile = caFile,
+                                localOnly = false,
+                                subtitles = localSubs,
+                                streamArgs = streamArgs,
+                                videoArgs = videoArgs,
+                                onProgress = { pct, bytes ->
+                                    val now = System.currentTimeMillis()
+                                    if (pct == 100 || now - lastAt >= 500L) {
+                                        lastAt = now
+                                        val text = when {
+                                            pct >= 0 -> "Downloading… $pct%"
+                                            bytes > 0L -> "Downloading… ${"%.1f".format(bytes / (1024.0 * 1024.0))} MB"
+                                            else -> "Downloading…"
+                                        }
+                                        report(VideoDownloadStatus.Downloading, pct.takeIf { it >= 0 }, text)
+                                    }
+                                },
+                            )
+                            resultFile = remuxed.first
+                            targetExt = remuxed.second
+                        }
+                    } else if (isHls && !isSeparateAudio && (url.startsWith("https://") || url.startsWith("http://"))) {
+                        val lastReportedAt = AtomicLong(0L)
+                        val localPlaylist = downloadHlsToLocal(url, headerMap, hlsDir) { percent, bytes ->
+                            val now = System.currentTimeMillis()
+                            val prev = lastReportedAt.get()
+                            if (percent == 100 || (now - prev >= 500L && lastReportedAt.compareAndSet(prev, now))) {
+                                val mb = "%.1f".format(bytes / (1024.0 * 1024.0))
+                                val label = if (percent >= 0) {
+                                    "Downloading… $percent% ($mb MB)"
+                                } else {
+                                    "Downloading… $mb MB"
+                                }
+                                report(VideoDownloadStatus.Downloading, percent.takeIf { it >= 0 }, label)
+                            }
+                        }
                         report(VideoDownloadStatus.Saving, 100, "Finalizing video…")
                         val remuxed = remuxWithFallbacks(
-                            url = dashResult.video.absolutePath,
-                            audioUrl = separateAudioPath,
-                            headers = if (audioIsRemote) headerMap else emptyMap(),
+                            url = localPlaylist.absolutePath,
+                            audioUrl = null,
+                            headers = emptyMap(),
                             mp4Temp = mp4Temp,
                             mkvTemp = mkvTemp,
-                            isHls = false,
-                            caFile = if (audioIsRemote) ensureCaBundle(applicationContext) else null,
-                            localOnly = !audioIsRemote,
+                            isHls = true,
+                            caFile = null,
+                            localOnly = true,
                             subtitles = localSubs,
                             streamArgs = streamArgs,
                             videoArgs = videoArgs,
-                            knownDurationMs = dashResult.durationMs,
                             onProgress = { pct, _ ->
                                 report(
                                     VideoDownloadStatus.Saving,
@@ -489,24 +573,50 @@ class VideoDownloadWorker(
                         targetExt = remuxed.second
                     } else {
                         report(VideoDownloadStatus.Downloading, null, "Preparing stream…")
+                        // Export CA certs for all remote/DASH streams since a loopback .mpd can reference HTTPS fragments.
                         val caFile = ensureCaBundle(applicationContext)
-                        var lastAt = 0L
+                        var preflightDurationMs = 0L
+                        if (lower.endsWith(".mpd")) {
+                            val mpdCheck = runCatching {
+                                val req = Request.Builder().url(url).apply {
+                                    headerMap.forEach { (k, v) -> header(k, v) }
+                                }.build()
+                                val checkClient = applicationContext.appGraph.networkHelper.client.newBuilder()
+                                    .callTimeout(10, TimeUnit.SECONDS)
+                                    .connectTimeout(5, TimeUnit.SECONDS)
+                                    .readTimeout(8, TimeUnit.SECONDS)
+                                    .build()
+                                checkClient.newCall(req).execute().use { resp ->
+                                    val body = resp.body.string()
+                                    val preview = body.take(280).replace('\n', ' ')
+                                    logcat(LogPriority.INFO) { "MPD check HTTP ${resp.code}: $preview" }
+                                    check(resp.isSuccessful) { "Stream manifest HTTP ${resp.code}" }
+                                    preflightDurationMs = parseIsoDurationMs(body)
+                                }
+                            }
+                            mpdCheck.onFailure { err ->
+                                logcat(LogPriority.WARN, err) { "MPD preflight failed for $title" }
+                                if (err.message?.startsWith("Stream manifest HTTP") == true) throw err
+                            }
+                        }
+                        var lastReportedAt = 0L
                         val remuxed = remuxWithFallbacks(
                             url = url,
                             audioUrl = audioUrl,
                             headers = headerMap,
                             mp4Temp = mp4Temp,
                             mkvTemp = mkvTemp,
-                            isHls = false,
+                            isHls = isHls,
                             caFile = caFile,
                             localOnly = false,
                             subtitles = localSubs,
                             streamArgs = streamArgs,
                             videoArgs = videoArgs,
+                            knownDurationMs = preflightDurationMs,
                             onProgress = { pct, bytes ->
                                 val now = System.currentTimeMillis()
-                                if (pct == 100 || now - lastAt >= 500L) {
-                                    lastAt = now
+                                if (pct == 100 || now - lastReportedAt >= 500L) {
+                                    lastReportedAt = now
                                     val text = when {
                                         pct >= 0 -> "Downloading… $pct%"
                                         bytes > 0L -> "Downloading… ${"%.1f".format(bytes / (1024.0 * 1024.0))} MB"
@@ -519,125 +629,71 @@ class VideoDownloadWorker(
                         resultFile = remuxed.first
                         targetExt = remuxed.second
                     }
-                } finally {
-                    dashDir.deleteRecursively()
-                }
-            } else if (isHls && !isSeparateAudio && (url.startsWith("https://") || url.startsWith("http://"))) {
-                val hlsDir = File(mp4Temp.parentFile, "${mp4Temp.nameWithoutExtension}.hls")
-                try {
-                    val lastReportedAt = AtomicLong(0L)
-                    val localPlaylist = downloadHlsToLocal(url, headerMap, hlsDir) { percent, bytes ->
-                        val now = System.currentTimeMillis()
-                        val prev = lastReportedAt.get()
-                        if (percent == 100 || (now - prev >= 500L && lastReportedAt.compareAndSet(prev, now))) {
-                            val mb = "%.1f".format(bytes / (1024.0 * 1024.0))
-                            val label = if (percent >= 0) {
-                                "Downloading… $percent% ($mb MB)"
-                            } else {
-                                "Downloading… $mb MB"
-                            }
-                            report(VideoDownloadStatus.Downloading, percent.takeIf { it >= 0 }, label)
-                        }
+
+                    currentCoroutineContext().ensureActive()
+                    val finalFile = resultFile
+                    check(finalFile != null && finalFile.isFile && finalFile.length() > 0L) {
+                        "Downloaded file is empty"
                     }
-                    report(VideoDownloadStatus.Saving, 100, "Finalizing video…")
-                    val remuxed = remuxWithFallbacks(
-                        url = localPlaylist.absolutePath,
-                        audioUrl = null,
-                        headers = emptyMap(),
-                        mp4Temp = mp4Temp,
-                        mkvTemp = mkvTemp,
-                        isHls = true,
-                        caFile = null,
-                        localOnly = true,
-                        subtitles = localSubs,
-                        streamArgs = streamArgs,
-                        videoArgs = videoArgs,
-                        onProgress = { pct, _ ->
-                            report(
-                                VideoDownloadStatus.Saving,
-                                pct,
-                                if (pct >=
-                                    0
-                                ) {
-                                    "Finalizing… $pct%"
-                                } else {
-                                    "Finalizing…"
-                                },
-                            )
-                        },
-                    )
-                    resultFile = remuxed.first
-                    targetExt = remuxed.second
-                } finally {
+                    val target = store.targetFile(key, targetExt)
+                    if (target.exists()) target.delete()
+                    check(finalFile.renameTo(target)) { "Could not save offline video" }
+                    store.save(key, target)
+                    succeeded = true
+                    break
+                } catch (e: CancellationException) {
                     hlsDir.deleteRecursively()
-                }
-            } else {
-                report(VideoDownloadStatus.Downloading, null, "Preparing stream…")
-                // Export CA certs for all remote/DASH streams since a loopback .mpd can reference HTTPS fragments.
-                val caFile = ensureCaBundle(applicationContext)
-                var preflightDurationMs = 0L
-                if (lower.endsWith(".mpd")) {
-                    val mpdCheck = runCatching {
-                        val req = Request.Builder().url(url).apply {
-                            headerMap.forEach { (k, v) -> header(k, v) }
-                        }.build()
-                        val checkClient = applicationContext.appGraph.networkHelper.client.newBuilder()
-                            .callTimeout(10, TimeUnit.SECONDS)
-                            .connectTimeout(5, TimeUnit.SECONDS)
-                            .readTimeout(8, TimeUnit.SECONDS)
-                            .build()
-                        checkClient.newCall(req).execute().use { resp ->
-                            val body = resp.body.string()
-                            val preview = body.take(280).replace('\n', ' ')
-                            logcat(LogPriority.INFO) { "MPD check HTTP ${resp.code}: $preview" }
-                            check(resp.isSuccessful) { "Stream manifest HTTP ${resp.code}" }
-                            preflightDurationMs = parseIsoDurationMs(body)
-                        }
+                    dashDir.deleteRecursively()
+                    throw e
+                } catch (e: Throwable) {
+                    lastError = e
+                    mp4Temp.delete()
+                    mkvTemp.delete()
+                    val next = streamSession?.nextFallbackChoice() ?: break
+                    logcat(LogPriority.WARN, e) {
+                        "VideoDownload host failed for $title; trying ${next.videoTitle}"
                     }
-                    mpdCheck.onFailure { err ->
-                        logcat(LogPriority.WARN, err) { "MPD preflight failed for $title" }
-                        if (err.message?.startsWith("Stream manifest HTTP") == true) throw err
+                    report(
+                        VideoDownloadStatus.Downloading,
+                        -1,
+                        "Trying ${next.videoTitle.ifBlank { "another host" }}…",
+                    )
+                    try {
+                        streamSession.switchTo(next)
+                        applyVideo(streamSession.activeVideo)
+                    } catch (switchErr: CancellationException) {
+                        throw switchErr
+                    } catch (switchErr: Throwable) {
+                        lastError = switchErr
+                        continue
                     }
                 }
-                var lastReportedAt = 0L
-                val remuxed = remuxWithFallbacks(
-                    url = url,
-                    audioUrl = audioUrl,
-                    headers = headerMap,
-                    mp4Temp = mp4Temp,
-                    mkvTemp = mkvTemp,
-                    isHls = isHls,
-                    caFile = caFile,
-                    localOnly = false,
-                    subtitles = localSubs,
-                    streamArgs = streamArgs,
-                    videoArgs = videoArgs,
-                    knownDurationMs = preflightDurationMs,
-                    onProgress = { pct, bytes ->
-                        val now = System.currentTimeMillis()
-                        if (pct == 100 || now - lastReportedAt >= 500L) {
-                            lastReportedAt = now
-                            val text = when {
-                                pct >= 0 -> "Downloading… $pct%"
-                                bytes > 0L -> "Downloading… ${"%.1f".format(bytes / (1024.0 * 1024.0))} MB"
-                                else -> "Downloading…"
-                            }
-                            report(VideoDownloadStatus.Downloading, pct.takeIf { it >= 0 }, text)
-                        }
-                    },
-                )
-                resultFile = remuxed.first
-                targetExt = remuxed.second
             }
 
-            currentCoroutineContext().ensureActive()
-            check(resultFile.isFile && resultFile.length() > 0L) { "Downloaded file is empty" }
-            val target = store.targetFile(key, targetExt)
-            if (target.exists()) target.delete()
-            check(resultFile.renameTo(target)) { "Could not save offline video" }
-            store.save(key, target)
-            finishNotification(true, "Saved offline")
-            Result.success()
+            if (succeeded) {
+                hlsDir.deleteRecursively()
+                dashDir.deleteRecursively()
+                finishNotification(true, "Saved offline")
+                Result.success()
+            } else {
+                val e = lastError ?: IllegalStateException("Download failed")
+                logcat(LogPriority.ERROR, e) { "Offline video download failed for $title" }
+                mp4Temp.delete()
+                mkvTemp.delete()
+                val message = e.message?.trim()?.take(120)?.ifEmpty { null } ?: "Download failed"
+                store.putJob(
+                    VideoDownloadRecord(
+                        episodeKey = key,
+                        title = title,
+                        status = VideoDownloadStatus.Failed,
+                        progress = -1,
+                        error = message,
+                        workId = id.toString(),
+                    ),
+                )
+                finishNotification(false, message)
+                Result.failure()
+            }
         } catch (e: CancellationException) {
             mp4Temp.delete()
             mkvTemp.delete()
@@ -731,6 +787,7 @@ class VideoDownloadWorker(
 
     private fun downloadClient(): OkHttpClient =
         applicationContext.appGraph.networkHelper.client.newBuilder()
+            .retryOnConnectionFailure(true)
             .callTimeout(0, TimeUnit.MILLISECONDS)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
@@ -1050,14 +1107,18 @@ class VideoDownloadWorker(
                 "durationMs=$durationMs"
         }
 
-        dir.deleteRecursively()
-        dir.mkdirs()
+        val sourceMarker = File(dir, "source.url")
+        if (!sourceMarker.isFile || sourceMarker.readText() != manifestUrlRaw) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            sourceMarker.writeText(manifestUrlRaw)
+        }
         val totalBytes = AtomicLong(0L)
         val doneSegments = AtomicInteger(0)
 
         suspend fun downloadSegmentToFile(targetUrl: String, outFile: File) {
             var lastError: Exception? = null
-            repeat(3) { attempt ->
+            repeat(5) { attempt ->
                 currentCoroutineContext().ensureActive()
                 var fileBytes = 0L
                 try {
@@ -1093,22 +1154,31 @@ class VideoDownloadWorker(
                     totalBytes.addAndGet(-fileBytes)
                     lastError = e
                     outFile.delete()
-                    if (attempt < 2) kotlinx.coroutines.delay(400L * (attempt + 1))
+                    if (attempt < 4) kotlinx.coroutines.delay(minOf(500L * (1 shl attempt), 5_000L))
                 }
             }
             throw lastError ?: IllegalStateException("DASH segment download failed")
         }
 
         suspend fun downloadTrack(track: DashTrack, outFile: File) {
-            outFile.outputStream().buffered(256 * 1024).use { output ->
-                val initFile = File(dir, "${outFile.nameWithoutExtension}_init.tmp")
-                try {
-                    downloadSegmentToFile(track.initialization, initFile)
-                    initFile.inputStream().use { it.copyTo(output, 64 * 1024) }
-                } finally {
-                    initFile.delete()
+            val doneMarker = File(dir, "${outFile.nameWithoutExtension}.done")
+            val resumedIndex = doneMarker.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+                ?.takeIf { it in 0..track.segmentCount && outFile.isFile && outFile.length() > 0L } ?: 0
+            if (resumedIndex == 0) outFile.delete()
+            totalBytes.addAndGet(if (outFile.isFile) outFile.length() else 0L)
+            doneSegments.addAndGet(resumedIndex)
+            java.io.FileOutputStream(outFile, resumedIndex > 0).buffered(256 * 1024).use { output ->
+                if (resumedIndex == 0) {
+                    val initFile = File(dir, "${outFile.nameWithoutExtension}_init.tmp")
+                    try {
+                        downloadSegmentToFile(track.initialization, initFile)
+                        initFile.inputStream().use { it.copyTo(output, 64 * 1024) }
+                        output.flush()
+                    } finally {
+                        initFile.delete()
+                    }
                 }
-                var index = 0
+                var index = resumedIndex
                 val batchSize = 3
                 while (index < track.segmentCount) {
                     currentCoroutineContext().ensureActive()
@@ -1134,7 +1204,9 @@ class VideoDownloadWorker(
                         val pct = ((done * 100L) / totalSegments).toInt().coerceIn(0, 100)
                         onProgress(pct, totalBytes.get())
                     }
+                    output.flush()
                     index = end
+                    doneMarker.writeText(index.toString())
                 }
             }
         }
@@ -1153,8 +1225,12 @@ class VideoDownloadWorker(
         dir: File,
         onProgress: suspend (Int, Long) -> Unit,
     ): File {
-        dir.deleteRecursively()
-        dir.mkdirs()
+        val sourceMarker = File(dir, "source.url")
+        if (!sourceMarker.isFile || sourceMarker.readText() != playlistUrlRaw) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            sourceMarker.writeText(playlistUrlRaw)
+        }
         val client = downloadClient()
 
         fun buildRequest(url: String): Request = Request.Builder().url(url).apply {
@@ -1171,8 +1247,9 @@ class VideoDownloadWorker(
 
         val totalBytes = AtomicLong(0L)
         suspend fun fetchBinary(url: String, out: File, onBytes: (suspend (Long) -> Unit)? = null) {
+            if (out.isFile && out.length() > 0L) return
             var lastError: Exception? = null
-            repeat(3) { attempt ->
+            repeat(5) { attempt ->
                 currentCoroutineContext().ensureActive()
                 var fileBytes = 0L
                 try {
@@ -1200,7 +1277,7 @@ class VideoDownloadWorker(
                     totalBytes.addAndGet(-fileBytes)
                     lastError = e
                     out.delete()
-                    if (attempt < 2) kotlinx.coroutines.delay(500L * (attempt + 1))
+                    if (attempt < 4) kotlinx.coroutines.delay(minOf(500L * (1 shl attempt), 5_000L))
                 }
             }
             throw lastError ?: IllegalStateException("Segment download failed")
@@ -1275,15 +1352,33 @@ class VideoDownloadWorker(
 
         val segmentCount = segIndex
         check(segmentCount > 0) { "Playlist has no segments" }
-        val completedSegments = AtomicInteger(0)
-        onProgress(-1, 0L)
+        var existingSegments = 0
+        var existingBytes = 0L
+        for ((_, file) in tasks) {
+            if (file.isFile && file.length() > 0L) {
+                existingBytes += file.length()
+                if (file.name.startsWith("seg_")) existingSegments++
+            }
+        }
+        totalBytes.set(existingBytes)
+        val completedSegments = AtomicInteger(existingSegments)
+        val startPct = if (existingSegments >
+            0
+        ) {
+            ((existingSegments * 100L) / segmentCount).toInt().coerceIn(0, 99)
+        } else {
+            -1
+        }
+        onProgress(startPct, existingBytes)
 
-        // Fetch HLS segments concurrently to saturate high-latency mobile connections.
-        val limiter = Semaphore(4)
+        // Cap concurrency at 3 so flaky Wi-Fi/cellular connections don't starve segments into timeouts.
+        val limiter = Semaphore(3)
         coroutineScope {
             tasks.map { (taskUrl, outFile) ->
                 val isSegment = outFile.name.startsWith("seg_")
+                val alreadySaved = outFile.isFile && outFile.length() > 0L
                 async {
+                    if (alreadySaved) return@async
                     limiter.withPermit {
                         fetchBinary(taskUrl, outFile) { bytes ->
                             val done = completedSegments.get()
