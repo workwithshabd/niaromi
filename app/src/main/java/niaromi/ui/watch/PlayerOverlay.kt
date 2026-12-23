@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import niaromi.icons.materialsymbols.MaterialSymbols
 import niaromi.icons.materialsymbols.rounded.KeyboardArrowDown
+import niaromi.icons.materialsymbols.rounded.MobileRotate
 import niaromi.icons.materialsymbols.rounded.Settings
 import niaromi.icons.materialsymbols.roundedfilled.Pause
 import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
@@ -89,6 +90,7 @@ internal fun PlayerOverlay(
     captions: () -> Unit,
     settings: () -> Unit,
     reconnect: () -> Unit,
+    rotate: () -> Unit = {},
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     var jump by remember { mutableStateOf<String?>(null) }
@@ -219,6 +221,12 @@ internal fun PlayerOverlay(
                             PlayerPill("Subtitles") {
                                 hud.show()
                                 captions()
+                            }
+                            IconButton(onClick = {
+                                hud.show()
+                                rotate()
+                            }) {
+                                Icon(MaterialSymbols.Rounded.MobileRotate, "Rotate screen", tint = Color.White)
                             }
                         }
                         Box(contentAlignment = Alignment.CenterStart) {

@@ -29,9 +29,28 @@ internal val Video.requiredKbps: Int
         else -> 800
     }
 
-internal fun qualityOrder(options: List<Video>, kbps: Int): List<Video> = options.sortedWith(
-    compareByDescending<Video> { it.requiredKbps <= kbps }
-        .thenByDescending { if (it.requiredKbps <= kbps) it.height else -it.requiredKbps }
+internal fun maxAutoHeight(context: Context): Int {
+    val metrics = context.resources.displayMetrics
+    val shortEdge = minOf(metrics.widthPixels, metrics.heightPixels)
+    val am = context.getSystemService(android.app.ActivityManager::class.java)
+    val memInfo = android.app.ActivityManager.MemoryInfo()
+    am?.getMemoryInfo(memInfo)
+    val lowMemory = am?.isLowRamDevice == true || memInfo.totalMem in 1..(3L * 1024 * 1024 * 1024)
+    return when {
+        lowMemory || shortEdge in 1..720 -> 720
+        shortEdge in 721..1080 -> 1080
+        else -> Int.MAX_VALUE
+    }
+}
+
+internal fun qualityOrder(
+    options: List<Video>,
+    kbps: Int,
+    maxHeight: Int = Int.MAX_VALUE,
+): List<Video> = options.sortedWith(
+    compareByDescending<Video> { it.requiredKbps <= kbps && it.height <= maxHeight }
+        .thenByDescending { it.height <= maxHeight }
+        .thenByDescending { if (it.requiredKbps <= kbps && it.height <= maxHeight) it.height else -it.requiredKbps }
         .thenByDescending { it.preferred },
 )
 
@@ -41,12 +60,14 @@ internal class StreamSession(private val source: AnimeSource, val choices: List<
         private set
     private lateinit var stream: Video
     var automatic = true
+    private var maxHeight = Int.MAX_VALUE
     val label: String
         get() = (if (automatic) "Auto · " else "") +
             if (selected.height > 0) "${selected.height}p" else selected.videoTitle.ifBlank { "Quality" }
 
-    suspend fun start(kbps: Int) {
-        val ordered = qualityOrder(choices, kbps)
+    suspend fun start(kbps: Int, maxHeight: Int = Int.MAX_VALUE) {
+        this.maxHeight = maxHeight
+        val ordered = qualityOrder(choices, kbps, maxHeight)
         val resolved = source.firstPlayable(ordered)
         selected = ordered.firstOrNull { it.videoTitle == resolved.videoTitle } ?: ordered.first()
         stream = resolved
@@ -59,8 +80,9 @@ internal class StreamSession(private val source: AnimeSource, val choices: List<
         return if (stalled) {
             alternatives.filter { it.height < selected.height }.maxByOrNull { it.height }
         } else {
-            alternatives.filter { it.height > selected.height && it.requiredKbps <= kbps }
-                .maxByOrNull { it.height }
+            alternatives.filter {
+                it.height > selected.height && it.height <= maxHeight && it.requiredKbps <= kbps
+            }.maxByOrNull { it.height }
         }
     }
 
@@ -80,5 +102,11 @@ internal class StreamSession(private val source: AnimeSource, val choices: List<
     companion object {
         // Extension callbacks and short-lived stream credentials stay in memory for the current player.
         var active: StreamSession? = null
+        var pending: PendingStream? = null
     }
 }
+
+internal class PendingStream(
+    val id: String,
+    val resolve: suspend () -> StreamSession,
+)

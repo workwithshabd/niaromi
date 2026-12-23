@@ -157,28 +157,37 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     private var ready = false
     private var resumed = false
     private var ended = false
-    private val session by lazy { StreamSession.active?.takeIf { it.id == intent.getStringExtra("session") } }
+    private var session: StreamSession? = null
     private val qualityLabel = mutableStateOf<String?>(null)
     private var switching = false
     private var lastChange = SystemClock.elapsedRealtime()
     private var fastSamples = 0
     private var choosing = false
 
+    private var fitMode = 0
+    private var portrait = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
         super.onCreate(savedInstanceState)
+        session = StreamSession.active?.takeIf { it.id == intent.getStringExtra("session") }
         session?.let {
             val current = it.intent(this, titleText)
             intent.data = current.data
             intent.putExtras(current)
             qualityLabel.value = it.label
         }
+        val pendingId = intent.getStringExtra("pendingStream")
+        val pendingRequest = StreamSession.pending?.takeIf { it.id == pendingId }
+        if (pendingRequest != null) StreamSession.pending = null
+        val initialUri = intent.data
         position = savedInstanceState?.getLong("position") ?: if (appGraph.basePreferences.incognitoMode.get()) {
             0L
         } else {
             (
                 episode?.let { history.position(it) }
-                    ?: history.lastVideo()?.takeIf { it.uri == uri }?.position ?: 0
+                    ?: initialUri?.let { data -> history.lastVideo()?.takeIf { it.uri == data }?.position }
+                    ?: 0
                 ).toLong()
         }
         playing = savedInstanceState?.getBoolean("playing") ?: true
@@ -190,6 +199,29 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         buildControls()
         setContentView(root)
         lifecycleScope.launch {
+            if (intent.data == null) {
+                val request = pendingRequest
+                if (request == null) {
+                    fail()
+                    return@launch
+                }
+                val resolved = try {
+                    withContext(Dispatchers.IO) { request.resolve() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    issue = e.message?.take(120) ?: "Unable to play video"
+                    if (!isFinishing && !isDestroyed) fail()
+                    return@launch
+                }
+                if (isFinishing || isDestroyed) return@launch
+                StreamSession.active = resolved
+                session = resolved
+                val current = resolved.intent(this@PlayerActivity, titleText)
+                intent.data = current.data
+                intent.putExtras(current)
+                qualityLabel.value = resolved.label
+            }
             val dir = File(filesDir, "mpv")
             val path = try {
                 withContext(Dispatchers.IO) {
@@ -232,6 +264,15 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         }
     }
 
+    private val lowMemory by lazy {
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        val memInfo = android.app.ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+        am?.isLowRamDevice == true || memInfo.totalMem in 1..(3L * 1024 * 1024 * 1024)
+    }
+
+    private var polling = false
+
     private fun configure(dir: File) {
         fun option(name: String, value: String) {
             engine.setOptionString(name, value)
@@ -240,6 +281,17 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         option("vo", "gpu")
         option("idle", "yes")
         option("hwdec", "mediacodec,mediacodec-copy")
+        option("framedrop", "vo")
+        option("scale", "bilinear")
+        option("cscale", "bilinear")
+        option("dscale", "bilinear")
+        option("deband", "no")
+        option("dither", "no")
+        option("hr-seek", "no")
+        if (lowMemory) {
+            option("vd-lavc-fast", "yes")
+            option("vd-lavc-skiploopfilter", "nonref")
+        }
         option("sub-font", "sans-serif")
         option("sub-use-margins", "no")
         option("sub-scale-by-window", "no")
@@ -249,13 +301,12 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         option("slang", "en,eng")
         option("sub-auto", "no")
         option("cache", "auto")
-        option("cache-secs", "90")
-        val cap = if (Build.VERSION.SDK_INT >= 27) "64MiB" else "32MiB"
-        option("demuxer-max-bytes", cap)
-        option("demuxer-max-back-bytes", cap)
+        option("cache-secs", if (lowMemory) "30" else "60")
+        option("demuxer-max-bytes", if (lowMemory) "20MiB" else "48MiB")
+        option("demuxer-max-back-bytes", if (lowMemory) "8MiB" else "16MiB")
         option("cache-pause-initial", "yes")
         option("cache-pause-wait", bufferTarget.toString())
-        option("network-timeout", "20")
+        option("network-timeout", "15")
         if (uri.scheme != "content") option("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
         intent.getBundleExtra("options")?.let { options ->
             for (key in options.keySet()) option(key, options.getString(key).orEmpty())
@@ -291,13 +342,27 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                         { seconds ->
                             if (ready) {
                                 hud.seconds = seconds
-                                engine.command("seek", seconds.toString(), "absolute")
+                                hud.waiting = true
+                                position = seconds * 1000L
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    if (surface != null && !isFinishing && !isDestroyed) {
+                                        engine.command("seek", seconds.toString(), "absolute+keyframes")
+                                    }
+                                }
                             }
                         },
                         { if (ready) tracks(false) }, { if (ready) tracks(true) },
                         { if (ready) playbackOptions() }, {
                             saveTime()
                             recreate()
+                        },
+                        {
+                            portrait = !portrait
+                            requestedOrientation = if (portrait) {
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+                            }
                         },
                     )
                 }
@@ -379,11 +444,30 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                     " s",
                 )
                 else -> AlertDialog.Builder(this).setTitle(names[index])
-                    .setItems(arrayOf("Fit", "Fill")) { _, choice ->
-                        engine.setPropertyDouble("panscan", choice.toDouble())
+                    .setSingleChoiceItems(arrayOf("Fit", "Fill", "Stretch"), fitMode) { dialog, choice ->
+                        fitMode = choice
+                        applyVideoFit(choice)
+                        dialog.dismiss()
                     }.show()
             }
         }.show()
+    }
+
+    private fun applyVideoFit(choice: Int) {
+        when (choice) {
+            1 -> {
+                engine.setPropertyString("keepaspect", "yes")
+                engine.setPropertyDouble("panscan", 1.0)
+            }
+            2 -> {
+                engine.setPropertyString("keepaspect", "no")
+                engine.setPropertyDouble("panscan", 0.0)
+            }
+            else -> {
+                engine.setPropertyString("keepaspect", "yes")
+                engine.setPropertyDouble("panscan", 0.0)
+            }
+        }
     }
 
     private fun adjust(title: String, property: String, values: List<Double>, unit: String) {
@@ -430,8 +514,10 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     }
 
     private fun addTracks(subs: Boolean) {
+        if (surface == null || isFinishing || isDestroyed) return
         val tracks = intent.getBundleExtra(if (subs) "subtitles" else "audio") ?: return
         val urls = tracks.keySet().filter { Uri.parse(it).scheme in listOf("http", "https") }
+        if (urls.isEmpty()) return
         val preferred = if (subs) {
             urls.firstOrNull {
                 tracks.getString(it).orEmpty().lowercase().substringBefore('-').substringBefore(' ') in
@@ -441,6 +527,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
             urls.firstOrNull()?.takeIf { engine.getPropertyInt("aid") == null }
         }
         urls.forEach { url ->
+            if (surface == null || isFinishing || isDestroyed) return
             engine.command(
                 if (subs) "sub-add" else "audio-add",
                 streamUrl(url),
@@ -452,26 +539,47 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
 
     private val refresh = object : Runnable {
         override fun run() {
-            if (surface == null) return
-            if (ready) {
-                saveTime()
-                hud.seconds = (position / 1000).toInt()
-                hud.duration = engine.getPropertyInt("duration") ?: 0
-                hud.buffered = hud.seconds + (engine.getPropertyInt("demuxer-cache-duration") ?: 0)
-                hud.waiting = engine.getPropertyBoolean("paused-for-cache") == true
+            if (surface == null || isFinishing || isDestroyed) return
+            if (ready && !polling) {
+                polling = true
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        if (surface == null || isFinishing || isDestroyed) return@launch
+                        val timePos = if (!ended) engine.getPropertyDouble("time-pos") else null
+                        val duration = engine.getPropertyInt("duration") ?: 0
+                        val cacheDuration = engine.getPropertyInt("demuxer-cache-duration") ?: 0
+                        val pausedForCache = engine.getPropertyBoolean("paused-for-cache") == true
+                        val seeking = engine.getPropertyBoolean("seeking") == true
+                        val now = SystemClock.elapsedRealtime()
+                        val waitFlag = pausedForCache || seeking
+                        withContext(Dispatchers.Main) {
+                            if (surface == null || isFinishing || isDestroyed) return@withContext
+                            timePos?.let { position = (it * 1000).toLong() }
+                            hud.seconds = (position / 1000).toInt()
+                            hud.duration = duration
+                            hud.buffered = hud.seconds + cacheDuration
+                            hud.waiting = waitFlag
+                            val waiting = resumed && playing && hud.waiting && uri.scheme != "content"
+                            waitingSince = if (waiting) waitingSince ?: now else null
+                            val elapsed = now - (waitingSince ?: now)
+                            adapt(now, elapsed)
+                            hud.retry = elapsed >= 20000L
+                            val target = bufferSeconds(elapsed)
+                            if (bufferTarget != target && ready) {
+                                bufferTarget = target
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    if (surface != null && !isFinishing && !isDestroyed) {
+                                        engine.setPropertyDouble("cache-pause-wait", target.toDouble())
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        polling = false
+                    }
+                }
             }
-            val waiting = resumed && playing && hud.waiting && uri.scheme != "content"
-            val now = SystemClock.elapsedRealtime()
-            waitingSince = if (waiting) waitingSince ?: now else null
-            val elapsed = now - (waitingSince ?: now)
-            adapt(now, elapsed)
-            hud.retry = elapsed >= 20000L
-            val target = bufferSeconds(elapsed)
-            if (bufferTarget != target && ready) {
-                engine.setPropertyDouble("cache-pause-wait", target.toDouble())
-                bufferTarget = target
-            }
-            root.postDelayed(this, 500)
+            root.postDelayed(this, 1000)
         }
     }
 
@@ -491,9 +599,11 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                 mpvEvent.MPV_EVENT_FILE_LOADED -> {
                     ready = true
                     issue = null
-                    addTracks(true)
-                    addTracks(false)
                     showControls()
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        addTracks(true)
+                        addTracks(false)
+                    }
                 }
                 mpvEvent.MPV_EVENT_END_FILE -> {
                     if (!ready || data["file_error"] != null) {
@@ -561,16 +671,18 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                     }
                 }
             }
-            history.save(
-                WatchedVideo(
-                    uri,
-                    titleText,
-                    position.toInt(),
-                    episode,
-                    intent.getStringExtra("series"),
-                    intent.getStringExtra("quality"),
-                ),
-            )
+            if (intent.data != null) {
+                history.save(
+                    WatchedVideo(
+                        uri,
+                        titleText,
+                        position.toInt(),
+                        episode,
+                        intent.getStringExtra("series"),
+                        intent.getStringExtra("quality"),
+                    ),
+                )
+            }
         }
         super.onPause()
     }

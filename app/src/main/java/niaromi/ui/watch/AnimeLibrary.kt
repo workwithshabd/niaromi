@@ -60,6 +60,39 @@ internal class AnimeLibrary(context: Context) {
         putStringSet("lists:${title.key}", names.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet())
     }
 
+    fun playlists(allTitles: List<AnimeTitle>): List<String> {
+        val explicit = info.getStringSet("custom_playlists", emptySet()).orEmpty()
+        val fromTitles = allTitles.flatMap { collections(it) }
+        return (explicit + fromTitles).distinct().sorted()
+    }
+
+    fun savePlaylist(name: String, selectedKeys: Set<String>, allTitles: List<AnimeTitle>) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        info.edit {
+            val names = info.getStringSet("custom_playlists", emptySet()).orEmpty().toMutableSet()
+            names.add(clean)
+            putStringSet("custom_playlists", names)
+            allTitles.forEach { title ->
+                val current = info.getStringSet("lists:${title.key}", emptySet()).orEmpty().toMutableSet()
+                val changed = if (title.key in selectedKeys) current.add(clean) else current.remove(clean)
+                if (changed) putStringSet("lists:${title.key}", current)
+            }
+        }
+    }
+
+    fun deletePlaylist(name: String, allTitles: List<AnimeTitle>) {
+        info.edit {
+            val names = info.getStringSet("custom_playlists", emptySet()).orEmpty().toMutableSet()
+            names.remove(name)
+            putStringSet("custom_playlists", names)
+            allTitles.forEach { title ->
+                val current = info.getStringSet("lists:${title.key}", emptySet()).orEmpty().toMutableSet()
+                if (current.remove(name)) putStringSet("lists:${title.key}", current)
+            }
+        }
+    }
+
     fun notes(title: AnimeTitle) = info.getString("notes:${title.key}", "").orEmpty()
 
     fun saveNotes(title: AnimeTitle, text: String) = info.edit { putString("notes:${title.key}", text) }
@@ -181,9 +214,23 @@ internal suspend fun AnimeSource.videos(
             failure = it
             emptyList()
         }
-        if (quickPlay && list.any { it.preferred }) {
-            coroutineContext.cancelChildren()
-            return@coroutineScope list
+        if (quickPlay && list.isNotEmpty()) {
+            val resolved = if (list.any { it.preferred }) {
+                list
+            } else {
+                try {
+                    listOf(source.firstPlayable(list))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                    emptyList()
+                }
+            }
+            if (resolved.isNotEmpty()) {
+                coroutineContext.cancelChildren()
+                return@coroutineScope resolved
+            }
         }
         if (!quickPlay && list.isNotEmpty()) onAvailable(list.sortedByDescending { it.preferred })
         ordered[index] = list

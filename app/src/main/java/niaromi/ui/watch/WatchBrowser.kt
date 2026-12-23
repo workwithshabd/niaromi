@@ -274,15 +274,22 @@ internal fun WatchBrowser(
 
     fun streams(target: Page.Details, episode: SEpisode) {
         val id = episodeKey(target.title.key, episode)
-        load({
+        val requestId = java.util.UUID.randomUUID().toString()
+        val seriesEncoded = target.title.encode()
+        val appContext = context.applicationContext
+        val kbps = networkKbps(context)
+        val maxHeight = maxAutoHeight(context)
+        val episodeNumber = trackedNumber(episode.episode_number)
+        val savedList = library.lists
+        val pendingStream = PendingStream(requestId) {
             val origin = origin(target)
             val source = origin.source
             suspend fun resolve(item: SEpisode): StreamSession {
                 val hosts = source.streams(item, origin.plugin.legacy)
-                val videos = source.videos(hosts)
+                val videos = source.videos(hosts, quickPlay = true)
                 check(videos.isNotEmpty()) { "No streams for this episode" }
                 val session = StreamSession(source, videos)
-                session.start(networkKbps(context))
+                session.start(kbps, maxHeight)
                 return session
             }
             try {
@@ -295,19 +302,20 @@ internal fun WatchBrowser(
                 val fresh = items.firstOrNull { episodeKey(target.title.key, it) == id }
                     ?: items.singleOrNull { it.name == episode.name && it.episode_number == episode.episode_number }
                     ?: throw e
-                library.lists.save(target.title, EpisodeList(episodes = items))
+                savedList.save(target.title, EpisodeList(episodes = items))
                 resolve(fresh)
             }
-        }) { session ->
-            StreamSession.active = session
-            play(
-                session.intent(context, "${target.label} · ${episode.name}").apply {
-                    putExtra("episodeNumber", trackedNumber(episode.episode_number))
-                    putExtra("episode", id)
-                    putExtra("series", target.title.encode())
-                },
-            )
         }
+        StreamSession.pending = pendingStream
+        play(
+            Intent(appContext, PlayerActivity::class.java).apply {
+                putExtra("title", "${target.label} · ${episode.name}")
+                putExtra("pendingStream", requestId)
+                putExtra("episodeNumber", episodeNumber)
+                putExtra("episode", id)
+                putExtra("series", seriesEncoded)
+            },
+        )
     }
 
     if (page == Page.Opening && initial != null && (library.contains(initial) || library.contains(initial, true))) {
@@ -345,7 +353,7 @@ internal fun WatchBrowser(
             VideoDetails(
                 page.title, page.origin?.source, library, history, page.episodes, page.seasons,
                 siblings, onSelect,
-                revision, task != null && page.episodes == null && page.seasons == null, error,
+                revision, task != null, error,
                 { revision++ }, { details(page) }, onSearch, ::back,
                 { ep -> streams(page, ep) },
                 { season ->

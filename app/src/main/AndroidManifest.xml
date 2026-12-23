@@ -51,7 +51,8 @@
 
         <activity
             android:name=".ui.watch.PlayerActivity"
-            android:screenOrientation="landscape"
+            android:screenOrientation="userLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
 
         <activity
