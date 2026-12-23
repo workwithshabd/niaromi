@@ -56,6 +56,7 @@ import niaromi.presentation.more.settings.widget.TextPreferenceWidget
 import niaromi.presentation.util.rememberIs24HourSystem
 import niaromi.util.lang.toDateTimestampString
 import niaromi.util.system.copyToClipboard
+import niaromi.util.system.isBetaBuildType
 import niaromi.util.system.isFossBuildType
 import niaromi.util.system.isNightlyBuildType
 import niaromi.util.system.toast
@@ -260,7 +261,11 @@ fun getVersionName(buildTime: String?): String {
             }
         }
         else -> {
-            val channel = if (isFossBuildType) "FOSS" else "Stable"
+            val channel = when {
+                isBetaBuildType -> "Beta"
+                isFossBuildType -> "FOSS"
+                else -> "Stable"
+            }
             "$channel v${BuildConfig.VERSION_NAME}".let {
                 if (buildTime != null) {
                     "$it ($buildTime)"

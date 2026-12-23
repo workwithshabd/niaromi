@@ -144,8 +144,13 @@ internal class AnimeExtensions(private val context: Context) {
     }
 
     fun sources(plugin: AnimePlugin): List<AnimeSource> {
-        val current = if (isPrivate(plugin)) {
-            requireNotNull(archive(File(directory, "${plugin.pkg}.apk")))
+        val targetFile = if (isPrivate(plugin)) {
+            File(directory, "${plugin.pkg}.apk").also { runCatching { it.setReadOnly() } }
+        } else {
+            null
+        }
+        val current = if (targetFile != null) {
+            requireNotNull(archive(targetFile))
         } else {
             requireNotNull(this.plugin(pm.getPackageInfo(plugin.pkg, flags)))
         }

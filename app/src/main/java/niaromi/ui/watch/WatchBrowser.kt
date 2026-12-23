@@ -183,9 +183,16 @@ internal fun WatchBrowser(
                 throw e
             } catch (e: LinkageError) {
                 logcat(LogPriority.ERROR, e) { "Extension linkage error on $pkg" }
-                val detail = listOfNotNull(e::class.simpleName, e.message?.take(100))
-                    .filter { it.isNotBlank() }
-                    .joinToString(": ")
+                val root = generateSequence<Throwable>(e) { it.cause }.last()
+                val frame = root.stackTrace.firstOrNull()?.let {
+                    "${it.className.substringAfterLast('.')}.${it.methodName}"
+                }
+                val detail = listOfNotNull(
+                    e::class.simpleName,
+                    root.takeIf { it !== e }?.let { "${it::class.simpleName}: ${it.message?.take(80)}" }
+                        ?: e.message?.take(100),
+                    frame,
+                ).filter { it.isNotBlank() }.joinToString(" · ")
                 error = if (detail.isNotEmpty()) {
                     "This extension requires a different version of the anime API ($detail)."
                 } else {
@@ -436,42 +443,19 @@ internal fun WatchBrowser(
                     val titleText = "${page.label} · ${ep.name}"
                     val kbps = networkKbps(context)
                     val maxHeight = maxAutoHeight(context)
-                    android.widget.Toast.makeText(context, "Preparing download…", android.widget.Toast.LENGTH_SHORT)
-                        .show()
-                    scope.launch {
-                        try {
-                            val activeVideo = withContext(Dispatchers.IO) {
-                                val origin = origin(page)
-                                val source = origin.source
-                                val hosts = source.streams(ep, origin.plugin.legacy)
-                                val videos = source.videos(hosts, quickPlay = true)
-                                check(videos.isNotEmpty()) { "No streams for this episode" }
-                                val session = StreamSession(source, videos)
-                                session.start(kbps, maxHeight)
-                                session.activeVideo
-                            }
-                            VideoDownloadWorker.enqueue(
-                                context.applicationContext,
-                                id,
-                                titleText,
-                                activeVideo,
-                                seriesEncoded,
-                            )
-                            android.widget.Toast.makeText(
-                                context,
-                                "Downloading ${ep.name}…",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            android.widget.Toast.makeText(
-                                context,
-                                e.message?.take(120) ?: "Could not start download",
-                                android.widget.Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    }
+                    val legacy = page.origin?.plugin?.legacy
+                        ?: (AnimeExtensions.snapshot ?: extensions.installed())
+                            .firstOrNull { it.pkg == pkg }?.legacy == true
+                    VideoDownloadWorker.enqueueEpisode(
+                        context = context.applicationContext,
+                        episodeKey = id,
+                        title = titleText,
+                        seriesEncoded = seriesEncoded,
+                        episode = ep,
+                        legacy = legacy,
+                        kbps = kbps,
+                        maxHeight = maxHeight,
+                    )
                 },
             )
         }

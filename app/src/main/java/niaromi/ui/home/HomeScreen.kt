@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -43,7 +44,9 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEffect
 import kotlinx.serialization.Serializable
+import niaromi.BuildConfig
 import niaromi.R
+import niaromi.app.di.appGraph
 import niaromi.core.navigation.DownloadQueueRoute
 import niaromi.core.navigation.LatestChaptersRoute
 import niaromi.core.navigation.LocalNavigator
@@ -55,6 +58,7 @@ import niaromi.icons.materialsymbols.MaterialSymbols
 import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
 import niaromi.presentation.components.MainNavigationBar
 import niaromi.presentation.core.i18n.stringResource
+import niaromi.presentation.core.util.collectAsState
 import niaromi.presentation.core.util.isTabletUi
 import niaromi.presentation.util.rememberAnimatedVectorPainter
 import niaromi.ui.explore.ExploreTab
@@ -122,8 +126,19 @@ sealed interface TopLevelRoute : NavKey {
 
 @Composable
 fun HomeScreen() {
+    val context = LocalContext.current
+    val hideWatchPref by remember { context.appGraph.basePreferences.hideWatch }.collectAsState()
+    val showWatch = BuildConfig.IS_BETA && !hideWatchPref
+    val visibleTabs = remember(showWatch) {
+        if (showWatch) TABS else TABS.filterNot { it == TopLevelRoute.Watch }
+    }
     val homeOwner = checkNotNull(LocalViewModelStoreOwner.current)
     val tabNavigator = key("niaromi-main-tabs") { rememberNavigator(TopLevelRoute.Library) }
+    LaunchedEffect(showWatch) {
+        if (!showWatch && tabNavigator.current == TopLevelRoute.Watch) {
+            tabNavigator.replaceAll(TopLevelRoute.Library)
+        }
+    }
     val navigator = LocalNavigator.current
     val resultEventBus = LocalResultEventBus.current
     val tabletUi = isTabletUi()
@@ -154,7 +169,7 @@ fun HomeScreen() {
         ),
         navigationItemVerticalArrangement = Arrangement.Center,
         navigationItems = {
-            if (tabletUi) TABS.fastForEach { NavigationSuiteItem(it, tabNavigator, navigationSuiteType) }
+            if (tabletUi) visibleTabs.fastForEach { NavigationSuiteItem(it, tabNavigator, navigationSuiteType) }
         },
     ) {
         val tabStateHolder = rememberSaveableStateHolder()
@@ -198,6 +213,7 @@ fun HomeScreen() {
             if (!tabletUi && showBottomNav) {
                 MainNavigationBar(
                     currentRoute = tabNavigator.current as? TopLevelRoute ?: TopLevelRoute.Library,
+                    showWatch = showWatch,
                     onSelectRoute = { route ->
                         tabNavigator.replaceAll(route)
                         if (route != TopLevelRoute.Explore && route != TopLevelRoute.Watch) {
@@ -220,7 +236,7 @@ fun HomeScreen() {
                 TopLevelRoute.Library
             }
             TabEvent.Explore -> TopLevelRoute.Explore
-            TabEvent.Watch -> TopLevelRoute.Watch
+            TabEvent.Watch -> if (showWatch) TopLevelRoute.Watch else TopLevelRoute.Library
             is TabEvent.More -> TopLevelRoute.More
         }
         tabNavigator.replaceAll(route)

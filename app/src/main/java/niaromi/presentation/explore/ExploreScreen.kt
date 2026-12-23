@@ -194,9 +194,17 @@ internal fun ExploreScreen(
         derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
     }
     val videoCount = visible.sumOf { it.titles.size }
-    val needsVideo = query.isEmpty() && !videoOnly && videoCount <= (lastRow + 8) * 9 / 10
-    LaunchedEffect(needsVideo, videoCount, visible) {
-        if (needsVideo) visible.filter { it.more }.forEach { catalog -> scope.launch { catalog.load() } }
+    val needsVideo = query.isEmpty() && !videoOnly && visible.isNotEmpty() &&
+        !state.isLoading && !state.isRefreshing &&
+        videoCount <= (lastRow + 6) * 9 / 10
+    var lastVideoLoadCount by remember(filter, query) { mutableStateOf(-1) }
+    LaunchedEffect(needsVideo, visible.size) {
+        if (needsVideo && lastVideoLoadCount != videoCount) {
+            lastVideoLoadCount = videoCount
+            visible.filter { it.more && it.message.isEmpty() }.forEach { catalog ->
+                scope.launch { catalog.load() }
+            }
+        }
     }
     LaunchedEffect(shouldLoadMore, query, state.isRefreshing, state.isLoadingMore, videoOnly) {
         if (!videoOnly && query.isEmpty() && shouldLoadMore && !state.isLoading && !state.isLoadingMore &&
@@ -236,7 +244,17 @@ internal fun ExploreScreen(
                             }
                         }
                     }
-                    items(rows) { row ->
+                    items(
+                        items = rows,
+                        key = { row ->
+                            row.joinToString("|") { card ->
+                                when (card) {
+                                    is Result.Book -> "b:${card.item.manga.id}"
+                                    is Result.Video -> "v:${card.title.key}"
+                                }
+                            }
+                        },
+                    ) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),

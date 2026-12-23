@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import niaromi.BuildConfig
 import niaromi.app.di.appGraph
 import niaromi.domain.storage.service.autoResolveOrCreateDirectory
 import niaromi.icons.materialsymbols.MaterialSymbols
@@ -49,7 +50,7 @@ fun OnboardingScreen(
     val steps = remember {
         listOf(
             PermissionStep(),
-            RestoreStep(onRestoreLocal = onRestoreBackup),
+            RestoreStep(onRestoreLocal = onRestoreBackup, requireLogin = BuildConfig.IS_BETA),
         )
     }
     val isLastStep = currentStep == steps.lastIndex

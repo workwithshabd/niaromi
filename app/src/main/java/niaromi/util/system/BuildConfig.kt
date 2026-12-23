@@ -19,5 +19,8 @@ val isReleaseBuildType: Boolean
 val isFossBuildType: Boolean
     inline get() = BuildConfig.BUILD_TYPE == "foss"
 
+val isBetaBuildType: Boolean
+    inline get() = BuildConfig.IS_BETA
+
 val isBenchmarkBuildType: Boolean
     inline get() = BuildConfig.BUILD_TYPE.contains("nonMinified") || BuildConfig.BUILD_TYPE.contains("benchmark")

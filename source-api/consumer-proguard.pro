@@ -22,14 +22,7 @@
 
 # Final classes and top-level functions extensions only call into
 -keep class eu.kanade.tachiyomi.AppInfo { public protected *; }
--keep class eu.kanade.tachiyomi.network.AndroidCookieJar { public protected *; }
--keep class eu.kanade.tachiyomi.network.HttpException { public protected *; }
--keep class eu.kanade.tachiyomi.network.JavaScriptEngine { public protected *; }
--keep class eu.kanade.tachiyomi.network.NetworkHelper { public protected *; }
--keep class eu.kanade.tachiyomi.network.OkHttpExtensionsKt { public protected *; }
--keep class eu.kanade.tachiyomi.network.RequestsKt { public protected *; }
--keep class eu.kanade.tachiyomi.network.interceptor.RateLimitInterceptorKt { public protected *; }
--keep class eu.kanade.tachiyomi.network.interceptor.SpecificHostRateLimitInterceptorKt { public protected *; }
+-keep class eu.kanade.tachiyomi.network.** { public protected *; }
 -keep class eu.kanade.tachiyomi.util.** { *; }
 -keep class tachiyomi.core.common.util.lang.** { *; }
 -keep class eu.kanade.tachiyomi.animesource.** { *; }

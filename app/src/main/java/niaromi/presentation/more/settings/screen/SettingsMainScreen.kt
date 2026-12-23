@@ -90,6 +90,7 @@ import niaromi.icons.materialsymbols.rounded.Search
 import niaromi.icons.materialsymbols.rounded.Security
 import niaromi.icons.materialsymbols.rounded.Storage
 import niaromi.icons.materialsymbols.rounded.Sync
+import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
 import niaromi.icons.simpleicons.Github
 import niaromi.icons.simpleicons.SimpleIcons
 import niaromi.presentation.core.components.material.Scaffold
@@ -154,6 +155,7 @@ data object SettingsMainScreen : NavKey {
         }
 
         var showGitHubUpdateDialog by remember { mutableStateOf(false) }
+        var showWatchSoonDialog by remember { mutableStateOf(false) }
 
         val context = LocalContext.current
         val state = rememberLazyListState()
@@ -168,10 +170,13 @@ data object SettingsMainScreen : NavKey {
         val incognitoModePref = remember { context.appGraph.basePreferences.incognitoMode }
         val incognitoMode by incognitoModePref.collectAsState()
 
+        val hideWatchPref = remember { context.appGraph.basePreferences.hideWatch }
+        val hideWatch by hideWatchPref.collectAsState()
+
         LaunchedEffect(selectedScreen) {
             if (selectedScreen != null) {
-                // Header + 3 status/toggle rows + header + 4 tool rows + first section header
-                var firstRow = 10
+                // Header + 4 status/toggle rows + header + 4 tool rows + first section header
+                var firstRow = 11
                 for (section in sections) {
                     val index = section.items.indexOfFirst { it.screen == selectedScreen }
                     if (index >= 0) {
@@ -241,13 +246,31 @@ data object SettingsMainScreen : NavKey {
                         }
 
                         item(key = "quick_incognito") {
-                            SettingsGroupRow(first = false, last = true) {
+                            SettingsGroupRow(first = false, last = false) {
                                 QuickToggleRow(
                                     title = "Incognito mode",
                                     subtitle = "Pause history and tracker updates",
                                     icon = MaterialSymbols.Rounded.Eyeglasses2,
                                     checked = incognitoMode,
                                     onCheckedChange = { incognitoModePref.set(it) },
+                                )
+                            }
+                        }
+
+                        item(key = "quick_hide_watch") {
+                            SettingsGroupRow(first = false, last = true) {
+                                QuickToggleRow(
+                                    title = "Hide Watch",
+                                    subtitle = "Hide the Watch tab and video sources",
+                                    icon = MaterialSymbols.RoundedFilled.PlayArrow,
+                                    checked = if (BuildConfig.IS_BETA) hideWatch else true,
+                                    onCheckedChange = { checked ->
+                                        if (!BuildConfig.IS_BETA && !checked) {
+                                            showWatchSoonDialog = true
+                                        } else {
+                                            hideWatchPref.set(checked)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -353,6 +376,19 @@ data object SettingsMainScreen : NavKey {
         if (showGitHubUpdateDialog) {
             GitHubUpdateDialog(
                 onDismissRequest = { showGitHubUpdateDialog = false },
+            )
+        }
+
+        if (showWatchSoonDialog) {
+            AlertDialog(
+                onDismissRequest = { showWatchSoonDialog = false },
+                title = { Text("Watch coming soon") },
+                text = { Text("Watch is being worked on and will be available soon.") },
+                confirmButton = {
+                    TextButton(onClick = { showWatchSoonDialog = false }) {
+                        Text("OK")
+                    }
+                },
             )
         }
     }

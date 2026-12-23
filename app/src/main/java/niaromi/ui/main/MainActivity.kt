@@ -500,7 +500,9 @@ class MainActivity : BaseActivity() {
         val navigator = LocalNavigator.current
 
         LaunchedEffect(Unit) {
-            if (!preferences.shownOnboardingFlow.get() && OnboardingRoute !in navigator.routes) {
+            val betaSignedOut = niaromi.BuildConfig.IS_BETA &&
+                niaromi.data.backup.google.GoogleSignInHelper.getSignedInAccount(this@MainActivity) == null
+            if ((!preferences.shownOnboardingFlow.get() || betaSignedOut) && OnboardingRoute !in navigator.routes) {
                 navigator.push(OnboardingRoute)
             }
         }

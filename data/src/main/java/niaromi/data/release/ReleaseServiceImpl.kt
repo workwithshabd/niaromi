@@ -27,22 +27,37 @@ class ReleaseServiceImpl(
     override suspend fun latest(arguments: GetApplicationRelease.Arguments): Release? {
         val release = withContext(Dispatchers.IO) {
             try {
-                val response = networkService.client
-                    .newCall(GET("https://api.github.com/repos/${arguments.repository}/releases/latest"))
-                    .await()
-                if (!response.isSuccessful) {
-                    response.close()
-                    return@withContext null
-                }
-                with(json) {
-                    response.parseAs<GithubRelease>()
+                if (arguments.isBeta) {
+                    val response = networkService.client
+                        .newCall(GET("https://api.github.com/repos/${arguments.repository}/releases?per_page=15"))
+                        .await()
+                    if (!response.isSuccessful) {
+                        response.close()
+                        return@withContext null
+                    }
+                    val releases = with(json) { response.parseAs<List<GithubRelease>>() }
+                    releases.firstOrNull { !it.draft && getDownloadLink(it, arguments.isFoss, true) != null }
+                } else {
+                    val response = networkService.client
+                        .newCall(GET("https://api.github.com/repos/${arguments.repository}/releases/latest"))
+                        .await()
+                    if (!response.isSuccessful) {
+                        response.close()
+                        return@withContext null
+                    }
+                    val latest = with(json) { response.parseAs<GithubRelease>() }
+                    latest.takeIf { !it.prerelease && !it.draft && !it.version.contains("beta", ignoreCase = true) }
                 }
             } catch (_: Exception) {
                 null
             }
         } ?: return null
 
-        val downloadLink = getDownloadLink(release = release, isFoss = arguments.isFoss) ?: return null
+        val downloadLink = getDownloadLink(
+            release = release,
+            isFoss = arguments.isFoss,
+            isBeta = arguments.isBeta,
+        ) ?: return null
 
         return Release(
             version = release.version,
@@ -54,8 +69,14 @@ class ReleaseServiceImpl(
         )
     }
 
-    private fun getDownloadLink(release: GithubRelease, isFoss: Boolean): String? {
-        val map = release.assets.associate { asset ->
+    private fun getDownloadLink(release: GithubRelease, isFoss: Boolean, isBeta: Boolean): String? {
+        val candidates = if (isBeta) {
+            val betaAssets = release.assets.filter { "-beta" in it.name.lowercase() }
+            betaAssets.ifEmpty { release.assets }
+        } else {
+            release.assets.filterNot { "-beta" in it.name.lowercase() }
+        }
+        val map = candidates.associate { asset ->
             BUILD_TYPES.find { "-$it" in asset.name } to asset.downloadLink
         }
 

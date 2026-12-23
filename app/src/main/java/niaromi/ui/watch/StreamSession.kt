@@ -63,16 +63,30 @@ internal class StreamSession(private val source: AnimeSource, val choices: List<
         get() = stream
     var automatic = true
     private var maxHeight = Int.MAX_VALUE
+    private var lastKbps = 4500
+    private val triedKeys = mutableSetOf<String>()
     val label: String
         get() = (if (automatic) "Auto · " else "") +
             if (selected.height > 0) "${selected.height}p" else selected.videoTitle.ifBlank { "Quality" }
 
+    private fun videoKey(video: Video) = "${video.videoTitle}|${video.videoUrl}"
+
     suspend fun start(kbps: Int, maxHeight: Int = Int.MAX_VALUE) {
         this.maxHeight = maxHeight
+        this.lastKbps = kbps
         val ordered = qualityOrder(choices, kbps, maxHeight)
         val resolved = source.firstPlayable(ordered)
         selected = ordered.firstOrNull { it.videoTitle == resolved.videoTitle } ?: ordered.first()
         stream = resolved
+        triedKeys.add(videoKey(selected))
+        triedKeys.add(videoKey(stream))
+    }
+
+    fun nextFallbackChoice(): Video? {
+        val ordered = qualityOrder(choices, lastKbps, maxHeight)
+        val candidate = ordered.firstOrNull { videoKey(it) !in triedKeys } ?: return null
+        triedKeys.add(videoKey(candidate))
+        return candidate
     }
 
     fun adaptiveChoice(kbps: Int, stalled: Boolean): Video? {
@@ -93,6 +107,8 @@ internal class StreamSession(private val source: AnimeSource, val choices: List<
         resolved.videoUrl.toHttpUrl()
         stream = resolved
         selected = video
+        triedKeys.add(videoKey(video))
+        triedKeys.add(videoKey(resolved))
     }
 
     fun intent(context: Context, title: String) =

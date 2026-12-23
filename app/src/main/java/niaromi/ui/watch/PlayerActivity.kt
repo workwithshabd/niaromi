@@ -148,6 +148,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     private val root by lazy { FrameLayout(this) }
     private val hud = PlayerHud()
     private var waitingSince: Long? = null
+    private var connectingSince: Long? = null
     private var bufferTarget = 8
     private var surface: BaseMPVView? = null
     private var descriptor: ParcelFileDescriptor? = null
@@ -583,11 +584,25 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         )
     }
 
+    private fun tryAutoFallback(): Boolean {
+        val streams = session ?: return false
+        if (!streams.automatic || switching || choosing || isFinishing || isDestroyed) return false
+        val next = streams.nextFallbackChoice() ?: return false
+        Toast.makeText(
+            this,
+            "Trying ${next.videoTitle.ifBlank { "another stream" }}…",
+            Toast.LENGTH_SHORT,
+        ).show()
+        changeQuality(next)
+        return true
+    }
+
     private fun changeQuality(target: Video) {
         val streams = session ?: return
         if (switching || isFinishing) return
         switching = true
         lastChange = SystemClock.elapsedRealtime()
+        connectingSince = null
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) { streams.switchTo(target) }
@@ -596,6 +611,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
             } catch (_: Exception) {
                 coroutineContext.ensureActive()
                 switching = false
+                if (!ready && streams.automatic && tryAutoFallback()) return@launch
                 Toast.makeText(this@PlayerActivity, "Quality unavailable", Toast.LENGTH_SHORT).show()
             }
         }
@@ -770,6 +786,16 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     private val refresh = object : Runnable {
         override fun run() {
             if (surface == null || isFinishing || isDestroyed) return
+            if (!ready && resumed && playing && !switching && !choosing &&
+                uri.scheme !in listOf("content", "file")
+            ) {
+                val now = SystemClock.elapsedRealtime()
+                val start = connectingSince ?: now.also { connectingSince = it }
+                if (now - start >= 10_000L && session?.automatic == true) {
+                    connectingSince = now
+                    tryAutoFallback()
+                }
+            }
             if (ready && !polling) {
                 polling = true
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -829,6 +855,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
             when (eventId) {
                 mpvEvent.MPV_EVENT_FILE_LOADED -> {
                     ready = true
+                    connectingSince = null
                     issue = null
                     showControls()
                     lifecycleScope.launch(Dispatchers.IO) {
@@ -838,6 +865,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                 }
                 mpvEvent.MPV_EVENT_END_FILE -> {
                     if (!ready || data["file_error"] != null) {
+                        if (!ready && tryAutoFallback()) return@post
                         fail()
                     } else {
                         ended = true

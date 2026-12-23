@@ -93,9 +93,16 @@ internal class VideoCatalog(
             }
         } catch (e: LinkageError) {
             logcat(LogPriority.ERROR, e) { "Video catalog linkage error for $name ($pkg)" }
-            val detail = listOfNotNull(e::class.simpleName, e.message?.take(100))
-                .filter { it.isNotBlank() }
-                .joinToString(": ")
+            val root = generateSequence<Throwable>(e) { it.cause }.last()
+            val frame = root.stackTrace.firstOrNull()?.let {
+                "${it.className.substringAfterLast('.')}.${it.methodName}"
+            }
+            val detail = listOfNotNull(
+                e::class.simpleName,
+                root.takeIf { it !== e }?.let { "${it::class.simpleName}: ${it.message?.take(80)}" }
+                    ?: e.message?.take(100),
+                frame,
+            ).filter { it.isNotBlank() }.joinToString(" · ")
             message = if (detail.isNotEmpty()) {
                 "Incompatible extension ($detail)"
             } else {

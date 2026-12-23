@@ -67,21 +67,22 @@ The table below reflects live testing of Watch extensions on a Redmi 9A (`M2006C
 
 | Extension | Category | Feed | Details / Episodes | Playback | Offline download | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Anichi** | Anime | ✅ (30) | ✅ (13 eps tested) | ✅ Opened & buffered (`Solo Leveling S2`) | Untested | Good primary anime source |
-| **Cinejoy** | Movies & TV | ✅ (20) | ✅ (1 ep tested) | Untested | Untested | Popular movies/TV feed loaded |
-| **Moviewala** | Movies & TV | ✅ (50) | ✅ (1 ep tested) | Untested | Untested | Largest movie feed tested |
+| **Anichi** | Anime | ✅ (30) | ✅ (13 / 1180 eps tested) | ✅ Opened & buffered (`Solo Leveling S2`) | ✅ Live HLS (`One Piece · E1180`: 3% / 28.8 MB, 6% queue, cancelled cleanly) | Primary anime source; 4× concurrent HLS downloader verified |
+| **Cinejoy** | Movies & TV | ✅ (20) | ✅ (26 eps / 1 ep tested) | ⚠️ *Avengers* connected; *Black Clover E26* unreleased (`27/03/27`) | ⚠️ OkHttp DASH downloader verified parsing `.mpd` (`videoSegs=2120`); Cinejoy's upstream movie hosts (`67.159.52.153:443`) timed out / refused on this network | Direct playback/download depends on host reachability |
+| **Moviewala** | Movies & TV | ✅ (50) | ⚠️ Mixed (1 ep on earlier sample; `The Avengers` returned 0 eps) | Untested | Untested | Largest movie feed tested |
+| **Vegamovies** | Movies & TV | ✅ (25) | ✅ (1 ep tested) | Untested | ⚠️ Sampled movie (`The Cat in the Hat`) returned `No playable video` | Feed and details load |
 | **ZinkMovies** | Movies & TV | ✅ (24) | ✅ (1 ep tested) | ⚠️ Failed on sampled title | Untested | Feed and details load |
 | **NetMovie** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
 | **UniqueStream** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
-| **Vegamovies** | Movies & TV | ✅ (25) | Untested | Untested | Untested | Feed loaded cleanly |
 | **Vidbox** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
 | **Watchroo** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
 | **WcoTv** | Cartoons / Anime | ✅ (16) | Untested | Untested | Untested | Feed loaded cleanly |
 
 **Additional library titles tested directly:**
-- **Black Clover Season 2** (anime, HLS `.m3u8` with `.png`-disguised segments): **Feed, details, seasons, `1080p` playback, live `%` offline download, and cancel/cleanup verified.**
-- **Black Clover** (anime, `FetchType.Seasons`, 170 eps): **Cached details, `Season 1` / `Season 2` toggle chips, and cross-source library grouping verified.**
-- **Avengers: Age of Ultron** (movie, local DASH proxy): **Playback verified; offline download queued, created `.nomedia`, and cancelled cleanly.** *(A full end-to-end download completion and offline playback of a full-length movie was not waited out.)*
+- **One Piece · Episode 1180** (Anichi, direct HLS `.m3u8` + subtitle track): **4× concurrent HLS download verified live (`Downloading… 3% (28.8 MB)` / `6%` in Download queue, foreground service active, manga-style row progress bar, and clean cancel/cleanup).**
+- **Black Clover Season 2 · Episode 12** (anime, HLS `.m3u8` with `.png`-disguised segments): **Feed, details, seasons, `1080p` playback, live `%` offline download, and cancel/cleanup verified.**
+- **Black Clover** (Cinejoy, `FetchType.Seasons`, 170 eps): **Cached details, `Season 1` / `Season 2` toggle chips, and cross-source library grouping verified. `E26` is unreleased (`27/03/27`) and returned `No playable video returned by this source`.**
+- **Avengers: Age of Ultron** (Cinejoy movie, local `.mpd` proxy): **Switched `.mpd` downloads to a streaming OkHttp `SegmentTemplate` downloader (`videoSegs=2120`, `durationMs=8478178`) with concurrent 10s-bounded subtitles and live `%`/MB progress; `curl` verified `seg0` at 7.3 MB/0.30s, while Cinejoy's remote upstream hosts returned `timeout` on *Age of Ultron* and `Failed to connect to /67.159.52.153:443` on *Endgame* on this network.**
 
 **Watch extensions that need extra setup or failed during testing:**
 - **Debrid Index** / **Kartoons**: require configuring a user token inside extension settings first.
@@ -93,7 +94,7 @@ The table below reflects live testing of Watch extensions on a Redmi 9A (`M2006C
 
 - **Seasons:** Related seasons (even across different sources) combine into one card in **Watch** with season toggle chips inside the title screen. Adding any season to your library also adds matching seasons from the same source when available.
 - **In-player controls:** Use the **Episodes** icon in the top-right pill to switch episodes or seasons without leaving the player, pinch to zoom between **Fit** and **Fill**, and tap the **Rotate** icon to switch between landscape and portrait without changing your phone’s rotation lock.
-- **Offline downloads:** Long-press any episode → **Download offline** (or tap the download icon in the player). Active, queued, and failed video downloads appear alongside manga downloads in **Settings → Download queue**, where you can cancel or dismiss them at any time.
+- **Offline downloads:** Tap the download icon on any episode row (or long-press → **Download offline**, or tap download in the player). While downloading, the row shows the same inline progress bar used for manga plus live status/percentage (or the failure reason if a host fails); tap the progress bar to cancel. Active, queued, and failed video downloads also appear alongside manga downloads in **Settings → Download queue**.
 
 For future updates, open **Niaromi → Settings → Check for updates**. In-place upgrades require a build signed with the same certificate as your current installation.
 

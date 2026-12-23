@@ -54,9 +54,12 @@ import niaromi.presentation.core.i18n.stringResource as composeStringResource
 
 internal class RestoreStep(
     private val onRestoreLocal: (String) -> Unit,
+    private val requireLogin: Boolean = false,
 ) : OnboardingStep {
 
-    override val isComplete: Boolean = true
+    private var signedIn by mutableStateOf(false)
+    override val isComplete: Boolean
+        get() = !requireLogin || signedIn
 
     @Composable
     override fun Content() {
@@ -66,7 +69,9 @@ internal class RestoreStep(
         val syncHelper = remember { context.appGraph.googleDriveSyncHelper }
 
         var googleAccount by remember {
-            mutableStateOf(GoogleSignInHelper.getSignedInAccount(context))
+            mutableStateOf(
+                GoogleSignInHelper.getSignedInAccount(context).also { signedIn = it != null },
+            )
         }
         var isSyncingGoogle by remember { mutableStateOf(false) }
 
@@ -93,6 +98,7 @@ internal class RestoreStep(
             try {
                 val account = task.getResult(ApiException::class.java)
                 googleAccount = GoogleSignInHelper.getSignedInAccount(context)
+                signedIn = googleAccount != null
                 backupPreferences.googleDriveSync.set(true)
                 account.email?.let { backupPreferences.googleDriveAccountEmail.set(it) }
                 account.displayName?.let { backupPreferences.googleDriveAccountName.set(it) }
@@ -124,73 +130,79 @@ internal class RestoreStep(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "Restore Backup",
+                text = if (requireLogin) "Sign In Required" else "Restore Backup",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
 
             Text(
-                text = "Have an existing library? Restore your manga, history, and categories " +
-                    "from local storage or sign in with Google Drive.",
+                text = if (requireLogin) {
+                    "Sign in with Google to use Niaromi Beta and sync your library."
+                } else {
+                    "Have an existing library? Restore your manga, history, and categories " +
+                        "from local storage or sign in with Google Drive."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Card 1: Restore from Local File
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-                    .padding(16.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = MaterialSymbols.Rounded.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        Column {
-                            Text(
-                                text = "Local Backup File",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
+            if (!requireLogin) {
+                // Card 1: Restore from Local File
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = MaterialSymbols.Rounded.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp),
                             )
-                            Text(
-                                text = "Restore from a .niaromi backup file on device",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Column {
+                                Text(
+                                    text = "Local Backup File",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Restore from a .niaromi backup file on device",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                try {
+                                    chooseBackupLauncher.launch(arrayOf("*/*"))
+                                } catch (e: Exception) {
+                                    context.toast(MR.strings.file_picker_error)
+                                }
+                            },
+                        ) {
+                            Text("Select Backup File")
                         }
                     }
-
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            try {
-                                chooseBackupLauncher.launch(arrayOf("*/*"))
-                            } catch (e: Exception) {
-                                context.toast(MR.strings.file_picker_error)
-                            }
-                        },
-                    ) {
-                        Text("Select Backup File")
-                    }
                 }
-            }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                modifier = Modifier.padding(vertical = 4.dp),
-            )
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
 
             // Card 2: Google Drive Sign-In / Restore
             Box(
@@ -269,6 +281,7 @@ internal class RestoreStep(
                                 onClick = {
                                     GoogleSignInHelper.signOut(context) {
                                         googleAccount = null
+                                        signedIn = false
                                         backupPreferences.googleDriveSync.set(false)
                                     }
                                 },
@@ -293,12 +306,14 @@ internal class RestoreStep(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Or tap Finish below if this is a fresh setup.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (!requireLogin) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Or tap Finish below if this is a fresh setup.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

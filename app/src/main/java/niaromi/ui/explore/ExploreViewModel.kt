@@ -106,9 +106,14 @@ class ExploreViewModel(
             }
 
             try {
-                rotation = sourcePreferences.exploreRotation.get()
-                sourcePreferences.exploreRotation.set((rotation + 1) % 4096)
-                val pageToFetch = 1 + (rotation / 2) % 3
+                val storedRotation = sourcePreferences.exploreRotation.get()
+                if (isRefresh) {
+                    rotation = (storedRotation + 1) % 4096
+                    sourcePreferences.exploreRotation.set(rotation)
+                } else {
+                    rotation = storedRotation
+                }
+                val pageToFetch = if (isRefresh) 1 + (rotation / 2) % 3 else 1
                 val reading = withContext(Dispatchers.IO) { getLibraryManga.await() }
                 val recent = Clock.System.now() - 30.days
                 val weights = mutableMapOf<String, Double>()
@@ -164,32 +169,6 @@ class ExploreViewModel(
                         .thenBy { it.name.lowercase() },
                 )
 
-                if (_state.value.allItems.isEmpty()) {
-                    val sourcesById = sortedSources.associateBy { it.id }
-                    val cached = withContext(Dispatchers.IO) {
-                        sourcePreferences.explorePreviewIds.get().mapNotNull { id ->
-                            val manga = getManga.await(id) ?: return@mapNotNull null
-                            val source = sourcesById[manga.source] ?: return@mapNotNull null
-                            ExploreItem(
-                                manga = manga,
-                                sourceId = source.id,
-                                sourceName = source.name,
-                                isPreferredSource =
-                                source.id in preferredSourceIds || source.id.toString() in pinnedSources,
-                            )
-                        }
-                    }
-                    if (cached.isNotEmpty()) {
-                        _state.update {
-                            it.copy(
-                                isLoading = false,
-                                isRefreshing = true,
-                                allItems = cached,
-                            )
-                        }
-                    }
-                }
-
                 // Query sources concurrently
                 val rawResults = supervisorScope {
                     sortedSources.map { source ->
@@ -230,11 +209,34 @@ class ExploreViewModel(
                 }
 
                 if (rawExploreItems.isEmpty()) {
+                    val sourcesById = sortedSources.associateBy { it.id }
+                    val fallback = if (_state.value.allItems.isEmpty()) {
+                        withContext(Dispatchers.IO) {
+                            sourcePreferences.explorePreviewIds.get().mapNotNull { id ->
+                                val manga = getManga.await(id) ?: return@mapNotNull null
+                                val source = sourcesById[manga.source] ?: return@mapNotNull null
+                                ExploreItem(
+                                    manga = manga,
+                                    sourceId = source.id,
+                                    sourceName = source.name,
+                                    isPreferredSource =
+                                    source.id in preferredSourceIds || source.id.toString() in pinnedSources,
+                                )
+                            }
+                        }
+                    } else {
+                        _state.value.allItems
+                    }
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isRefreshing = false,
-                            errorMessage = "No new titles found across enabled extensions.",
+                            allItems = fallback,
+                            errorMessage = if (fallback.isEmpty()) {
+                                "No new titles found across enabled extensions."
+                            } else {
+                                null
+                            },
                         )
                     }
                     return@launch

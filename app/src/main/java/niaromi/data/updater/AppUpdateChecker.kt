@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import niaromi.BuildConfig
 import niaromi.domain.release.interactor.GetApplicationRelease
+import niaromi.util.system.isBetaBuildType
 import niaromi.util.system.isFossBuildType
 import niaromi.util.system.isNightlyBuildType
 
@@ -28,6 +29,7 @@ class AppUpdateChecker(
                     BuildConfig.VERSION_NAME,
                     GITHUB_REPO,
                     forceCheck,
+                    isBeta = isBetaBuildType,
                 ),
             )
 

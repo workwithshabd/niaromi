@@ -5,9 +5,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import niaromi.BuildConfig
 import niaromi.app.di.appGraph
 import niaromi.core.navigation.LocalNavigator
 import niaromi.core.navigation.RestoreBackupRoute
+import niaromi.data.backup.google.GoogleSignInHelper
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.util.collectAsState
 import niaromi.presentation.core.util.isTabletUi
@@ -32,8 +34,11 @@ fun OnboardingScreen() {
 
     val restoreSettingKey = stringResource(SettingsDataScreen.restorePreferenceKeyString)
 
-    BackHandler(enabled = !shownOnboardingFlow) {
-        // Prevent exiting if onboarding hasn't been completed
+    BackHandler(
+        enabled =
+        !shownOnboardingFlow || (BuildConfig.IS_BETA && GoogleSignInHelper.getSignedInAccount(context) == null),
+    ) {
+        // Prevent exiting if onboarding (or mandatory beta sign-in) hasn't been completed
     }
 
     OnboardingScreen(

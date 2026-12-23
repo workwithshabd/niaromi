@@ -17,6 +17,7 @@ class GetApplicationRelease(
             arguments.commitCount,
             arguments.versionName,
             release.version,
+            arguments.isBeta,
         )
         return when {
             isNewVersion -> Result.NewUpdate(release)
@@ -29,27 +30,40 @@ class GetApplicationRelease(
         commitCount: Int,
         versionName: String,
         versionTag: String,
+        isBeta: Boolean,
     ): Boolean {
-        // Removes prefixes like "r" or "v"
-        val newVersion = versionTag.replace("[^\\d.]".toRegex(), "")
         return if (isNightly) {
-            // Nightly builds: tagged as something like "r1234"
+            val newVersion = versionTag.replace("[^\\d.]".toRegex(), "")
             newVersion.toInt() > commitCount
         } else {
-            // Release builds: tagged as something like "v0.1.2"
-            val oldVersion = versionName.replace("[^\\d.]".toRegex(), "")
-
-            val newSemVer = newVersion.split(".").map { it.toInt() }
-            val oldSemVer = oldVersion.split(".").map { it.toInt() }
-
-            oldSemVer.mapIndexed { index, i ->
-                if (newSemVer[index] > i) {
-                    return true
-                }
+            val remote = parseVersion(versionTag) ?: return false
+            val local = parseVersion(versionName) ?: return false
+            if (!isBeta && remote.beta != null) return false
+            val maxParts = maxOf(remote.core.size, local.core.size)
+            for (index in 0 until maxParts) {
+                val r = remote.core.getOrElse(index) { 0 }
+                val l = local.core.getOrElse(index) { 0 }
+                if (r != l) return r > l
             }
-
-            false
+            when {
+                local.beta != null && remote.beta == null -> true
+                local.beta != null && remote.beta != null -> remote.beta > local.beta
+                else -> false
+            }
         }
+    }
+
+    private data class ParsedVersion(val core: List<Int>, val beta: Int?)
+
+    private fun parseVersion(raw: String): ParsedVersion? {
+        val cleaned = raw.trim().removePrefix("v").removePrefix("V")
+        val match = Regex("""^(\d+(?:\.\d+)*)(?:-beta\.(\d+))?$""", RegexOption.IGNORE_CASE).find(cleaned)
+            ?: Regex("""^(\d+(?:\.\d+)*)""").find(cleaned)
+            ?: return null
+        val core = match.groupValues[1].split('.').mapNotNull { it.toIntOrNull() }
+        if (core.isEmpty()) return null
+        val beta = match.groupValues.getOrNull(2)?.takeIf { it.isNotEmpty() }?.toIntOrNull()
+        return ParsedVersion(core, beta)
     }
 
     data class Arguments(
@@ -59,6 +73,7 @@ class GetApplicationRelease(
         val versionName: String,
         val repository: String,
         val forceCheck: Boolean = false,
+        val isBeta: Boolean = false,
     )
 
     sealed interface Result {

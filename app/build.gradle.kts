@@ -31,10 +31,11 @@ android {
     defaultConfig {
         applicationId = "app.niaromi"
 
-        versionCode = 67
-        versionName = "0.21.31"
+        versionCode = 68
+        versionName = "0.21.32"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "true")
+        buildConfigField("boolean", "IS_BETA", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -77,6 +78,15 @@ android {
 
         val commonMatchingFallbacks = listOf(release.name)
 
+        create("beta") {
+            initWith(release)
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta.1"
+            buildConfigField("boolean", "IS_BETA", "true")
+            signingConfig = githubReleaseSigning ?: debug.signingConfig
+
+            matchingFallbacks.addAll(commonMatchingFallbacks)
+        }
         create("foss") {
             initWith(release)
             signingConfig = debug.signingConfig

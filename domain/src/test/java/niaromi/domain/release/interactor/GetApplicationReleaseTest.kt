@@ -96,4 +96,71 @@ class GetApplicationReleaseTest {
 
         result shouldBe GetApplicationRelease.Result.NoNewUpdate
     }
+
+    @Test
+    fun `Stable ignores beta prereleases`() = runTest {
+        val release = Release(
+            "v0.21.33-beta.1",
+            "beta info",
+            "http://example.com/release_link",
+            "http://example.com/beta.apk",
+        )
+        coEvery { releaseService.latest(any()) } returns release
+
+        val result = getApplicationRelease.await(
+            GetApplicationRelease.Arguments(
+                isFoss = false,
+                isNightly = false,
+                commitCount = 0,
+                versionName = "0.21.32",
+                repository = "test",
+                isBeta = false,
+            ),
+        )
+
+        result shouldBe GetApplicationRelease.Result.NoNewUpdate
+    }
+
+    @Test
+    fun `Beta updates to newer beta and to matching stable release`() = runTest {
+        val newerBeta = Release(
+            "v0.21.32-beta.2",
+            "beta 2",
+            "http://example.com/release_link",
+            "http://example.com/beta2.apk",
+        )
+        coEvery { releaseService.latest(any()) } returns newerBeta
+
+        val betaResult = getApplicationRelease.await(
+            GetApplicationRelease.Arguments(
+                isFoss = false,
+                isNightly = false,
+                commitCount = 0,
+                versionName = "0.21.32-beta.1",
+                repository = "test",
+                isBeta = true,
+            ),
+        )
+        (betaResult as GetApplicationRelease.Result.NewUpdate).release shouldBe newerBeta
+
+        val stableRelease = Release(
+            "v0.21.32",
+            "stable",
+            "http://example.com/release_link",
+            "http://example.com/stable.apk",
+        )
+        coEvery { releaseService.latest(any()) } returns stableRelease
+
+        val stableResult = getApplicationRelease.await(
+            GetApplicationRelease.Arguments(
+                isFoss = false,
+                isNightly = false,
+                commitCount = 0,
+                versionName = "0.21.32-beta.2",
+                repository = "test",
+                isBeta = true,
+            ),
+        )
+        (stableResult as GetApplicationRelease.Result.NewUpdate).release shouldBe stableRelease
+    }
 }

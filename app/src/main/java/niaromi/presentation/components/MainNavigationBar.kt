@@ -60,9 +60,13 @@ fun MainNavigationBar(
     currentRoute: TopLevelRoute,
     onSelectRoute: (TopLevelRoute) -> Unit,
     modifier: Modifier = Modifier,
+    showWatch: Boolean = true,
     onReselectRoute: (TopLevelRoute) -> Unit = onSelectRoute,
 ) {
-    val selectedIndex = routes.indexOfFirst { it.first == currentRoute }.coerceAtLeast(0)
+    val visibleRoutes = remember(showWatch) {
+        if (showWatch) routes else routes.filterNot { it.first == TopLevelRoute.Watch }
+    }
+    val selectedIndex = visibleRoutes.indexOfFirst { it.first == currentRoute }.coerceAtLeast(0)
     val currentIndex by rememberUpdatedState(selectedIndex)
     val select by rememberUpdatedState(onSelectRoute)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -79,7 +83,7 @@ fun MainNavigationBar(
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
                 .height(56.dp)
-                .pointerInput(rtl) {
+                .pointerInput(rtl, visibleRoutes) {
                     var logicalPosition = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { logicalPosition = if (rtl) size.width - it.x else it.x },
@@ -88,9 +92,9 @@ fun MainNavigationBar(
                             logicalPosition += if (rtl) -amount else amount
                         },
                         onDragEnd = {
-                            val tabWidth = size.width.toFloat() / routes.size
-                            val index = (logicalPosition / tabWidth - 0.5f).roundToInt().coerceIn(routes.indices)
-                            if (index != currentIndex) select(routes[index].first)
+                            val tabWidth = size.width.toFloat() / visibleRoutes.size
+                            val index = (logicalPosition / tabWidth - 0.5f).roundToInt().coerceIn(visibleRoutes.indices)
+                            if (index != currentIndex) select(visibleRoutes[index].first)
                         },
                     )
                 },
@@ -108,7 +112,7 @@ fun MainNavigationBar(
                     .fillMaxSize()
                     .padding(4.dp),
             ) {
-                val tabWidth = maxWidth / routes.size
+                val tabWidth = maxWidth / visibleRoutes.size
                 val pillOffset by animateDpAsState(
                     targetValue = tabWidth * selectedIndex,
                     animationSpec = spring(
@@ -133,7 +137,7 @@ fun MainNavigationBar(
                         .selectableGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    routes.forEachIndexed { index, (route, label) ->
+                    visibleRoutes.forEachIndexed { index, (route, label) ->
                         val selected = index == selectedIndex
                         val options = route.options(selected)
                         val contentColor by animateColorAsState(

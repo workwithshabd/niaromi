@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,6 +26,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -42,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -65,10 +69,13 @@ import niaromi.domain.chapter.model.Chapter
 import niaromi.domain.track.model.AutoTrackState
 import niaromi.icons.materialsymbols.MaterialSymbols
 import niaromi.icons.materialsymbols.rounded.Bookmark
+import niaromi.icons.materialsymbols.rounded.Download
+import niaromi.icons.materialsymbols.rounded.Error
 import niaromi.icons.materialsymbols.rounded.Favorite
 import niaromi.icons.materialsymbols.rounded.Public
 import niaromi.icons.materialsymbols.rounded.Sync
 import niaromi.icons.materialsymbols.roundedfilled.Bookmark
+import niaromi.icons.materialsymbols.roundedfilled.CheckCircle
 import niaromi.icons.materialsymbols.roundedfilled.Favorite
 import niaromi.presentation.core.components.material.PullRefresh
 import niaromi.presentation.manga.DetailTopBar
@@ -412,34 +419,25 @@ internal fun VideoDetails(
                     val seconds = remember(ep, revision) { history.position(epKey) / 1000 }
                     val offline = remember(ep, revision, activeJobs) { downloads.isDownloaded(epKey) }
                     val job = activeJobByKey[epKey]
-                    val dlBadge = when {
-                        offline -> "Offline"
-                        job?.status == VideoDownloadStatus.Queued -> "Queued"
-                        job?.status == VideoDownloadStatus.Saving -> "Saving…"
-                        job?.status == VideoDownloadStatus.Downloading ->
-                            if (job.progress >= 0) "Downloading ${job.progress}%" else "Downloading…"
-                        job?.status == VideoDownloadStatus.Failed -> "Download failed"
-                        else -> null
-                    }
-                    val prefix = listOfNotNull(
-                        dlBadge,
-                        if (seconds > 0) playerTime(seconds) else null,
-                    ).joinToString(" · ")
                     val isActiveDownload = job?.status == VideoDownloadStatus.Queued ||
                         job?.status == VideoDownloadStatus.Downloading ||
                         job?.status == VideoDownloadStatus.Saving
-                    val indicatorState = when {
-                        offline -> Download.State.DOWNLOADED
-                        job?.status == VideoDownloadStatus.Queued -> Download.State.QUEUE
-                        job?.status == VideoDownloadStatus.Downloading ||
-                            job?.status == VideoDownloadStatus.Saving -> Download.State.DOWNLOADING
-                        job?.status == VideoDownloadStatus.Failed -> Download.State.ERROR
-                        else -> Download.State.NOT_DOWNLOADED
+                    val statusText = when {
+                        offline -> "Offline"
+                        job?.status == VideoDownloadStatus.Queued -> "Queued"
+                        job?.status == VideoDownloadStatus.Saving ->
+                            if (job.progress >= 0) "Saving ${job.progress}%" else "Saving…"
+                        job?.status == VideoDownloadStatus.Downloading ->
+                            if (job.progress >= 0) "Downloading ${job.progress}%" else "Downloading…"
+                        job?.status == VideoDownloadStatus.Failed ->
+                            job.error?.takeIf { it.isNotBlank() }?.let { "Failed: $it" } ?: "Download failed"
+                        else -> null
                     }
-                    val indicatorProgress = job?.progress?.coerceIn(0, 100) ?: 0
+                    val rowTitle = if (seconds > 0) "${playerTime(seconds)} · ${ep.name}" else ep.name
+                    var showCancelMenu by remember(epKey) { mutableStateOf(false) }
                     MangaEditorialChapterRow(
                         Chapter.create().copy(
-                            name = if (prefix.isNotEmpty()) "$prefix · ${ep.name}" else ep.name,
+                            name = rowTitle,
                             read = ep in watched,
                             bookmark = ep in marked,
                             dateUpload = ep.date_upload.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it) },
@@ -447,44 +445,97 @@ internal fun VideoDetails(
                         onClick = { play(ep) },
                         onLongClick = { action = ep },
                         trailingContent = {
-                            ChapterDownloadIndicator(
-                                enabled = true,
-                                downloadStateProvider = { indicatorState },
-                                downloadProgressProvider = { indicatorProgress },
-                                onClick = { dlAction ->
-                                    when (dlAction) {
-                                        ChapterDownloadAction.START,
-                                        ChapterDownloadAction.START_NOW,
-                                        -> if (!offline && !isActiveDownload) download(ep)
-                                        ChapterDownloadAction.CANCEL -> {
-                                            VideoDownloadWorker.cancel(context, epKey)
-                                            onChanged()
+                            when {
+                                isActiveDownload -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 44.dp, height = 36.dp)
+                                            .clickable { showCancelMenu = true },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        val barModifier = Modifier
+                                            .width(36.dp)
+                                            .height(4.dp)
+                                        if (job.status == VideoDownloadStatus.Queued || job.progress <= 0) {
+                                            LinearProgressIndicator(modifier = barModifier)
+                                        } else {
+                                            LinearProgressIndicator(
+                                                progress = { (job.progress / 100f).coerceIn(0f, 1f) },
+                                                modifier = barModifier,
+                                            )
                                         }
-                                        ChapterDownloadAction.DELETE -> {
-                                            downloads.remove(epKey)
-                                            onChanged()
+                                        DropdownMenu(
+                                            expanded = showCancelMenu,
+                                            onDismissRequest = { showCancelMenu = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Cancel download") },
+                                                onClick = {
+                                                    showCancelMenu = false
+                                                    VideoDownloadWorker.cancel(context, epKey)
+                                                    onChanged()
+                                                },
+                                            )
                                         }
                                     }
-                                },
-                            )
-                        },
-                        bottomContent = if (isActiveDownload && job != null) {
-                            {
-                                val barModifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp)
-                                    .height(3.dp)
-                                if (job.status == VideoDownloadStatus.Queued ||
-                                    job.status == VideoDownloadStatus.Saving ||
-                                    job.progress < 0
-                                ) {
-                                    LinearProgressIndicator(modifier = barModifier)
-                                } else {
-                                    LinearProgressIndicator(
-                                        progress = { (job.progress / 100f).coerceIn(0f, 1f) },
-                                        modifier = barModifier,
-                                    )
                                 }
+                                offline -> {
+                                    IconButton(
+                                        onClick = {
+                                            downloads.remove(epKey)
+                                            onChanged()
+                                        },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = MaterialSymbols.RoundedFilled.CheckCircle,
+                                            contentDescription = "Downloaded - tap to delete",
+                                            tint = Color(0xFF2E7D32),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                job?.status == VideoDownloadStatus.Failed -> {
+                                    IconButton(
+                                        onClick = { download(ep) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = MaterialSymbols.Rounded.Error,
+                                            contentDescription = "Download failed - tap to retry",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    IconButton(
+                                        onClick = { download(ep) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = MaterialSymbols.Rounded.Download,
+                                            contentDescription = "Download episode",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        bottomContent = if (statusText != null) {
+                            {
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (job?.status == VideoDownloadStatus.Failed) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 2,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
                             }
                         } else {
                             null

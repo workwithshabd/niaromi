@@ -20,8 +20,11 @@ import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import niaromi.BuildConfig
+import niaromi.app.di.appGraph
 import niaromi.core.navigation.LocalNavigator
 import niaromi.core.navigation.MangaRoute
+import niaromi.presentation.core.util.collectAsState
 import niaromi.presentation.explore.ExploreScreen
 import niaromi.ui.browse.source.globalsearch.GlobalSearchViewModel
 import niaromi.ui.home.TopLevelRoute
@@ -72,20 +75,26 @@ fun ExploreTab(videoQuery: String?, consumed: () -> Unit) {
     }
 
     val context = LocalContext.current
+    val hideWatchPref by remember { context.appGraph.basePreferences.hideWatch }.collectAsState()
+    val showWatch = BuildConfig.IS_BETA && !hideWatchPref
     val videos = viewModel.videoFeed
-    LaunchedEffect(query) { videos.show(context.applicationContext, query) }
+    LaunchedEffect(query, showWatch) {
+        if (showWatch) videos.show(context.applicationContext, query)
+    }
     var selected by remember { mutableStateOf<AnimeTitle?>(null) }
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    selected?.let { title ->
-        WatchBrowser(title, remember { AnimeLibrary(context) }, null, { selected = null }, onSearch = {
-            selected = null
-            viewModel.setSearchQuery(it)
-        }) { player.launch(it) }
-        return
+    if (showWatch) {
+        selected?.let { title ->
+            WatchBrowser(title, remember { AnimeLibrary(context) }, null, { selected = null }, onSearch = {
+                selected = null
+                viewModel.setSearchQuery(it)
+            }) { player.launch(it) }
+            return
+        }
     }
     ExploreScreen(
-        videos = videos.catalogs,
-        onVideoClick = { selected = it },
+        videos = if (showWatch) videos.catalogs else emptyList(),
+        onVideoClick = { if (showWatch) selected = it },
         state = state,
         listState = listState,
         searchState = searchState,
@@ -93,12 +102,12 @@ fun ExploreTab(videoQuery: String?, consumed: () -> Unit) {
             navigator.push(MangaRoute(manga.id, fromSource = query.isNotEmpty(), fromSearch = true))
         },
         onRefresh = {
-            videos.show(context.applicationContext, query, force = true)
+            if (showWatch) videos.show(context.applicationContext, query, force = true)
             viewModel.refresh()
         },
         onSearchQueryChange = viewModel::setSearchQuery,
         onSearchExtensions = {
-            videos.show(context.applicationContext, query, force = true)
+            if (showWatch) videos.show(context.applicationContext, query, force = true)
             search(it)
         },
         onLoadMore = viewModel::loadNextPage,
