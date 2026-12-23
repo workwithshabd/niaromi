@@ -242,6 +242,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Throwable) {
+                    Log.e("PlayerActivity", "Failed to resolve stream", e)
                     issue = e.message?.take(120) ?: "Unable to play video"
                     if (!isFinishing && !isDestroyed) fail()
                     return@launch
@@ -278,6 +279,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                     }
                 }
             } catch (e: Exception) {
+                Log.e("PlayerActivity", "Failed to prepare stream", e)
                 if (!isDestroyed) fail() else releaseInput()
                 return@launch
             }
@@ -944,13 +946,6 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
             }
         }
         super.onPause()
-    }
-
-    override fun finish() {
-        if (!handingOff) {
-            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        super.finish()
     }
 
     override fun onDestroy() {

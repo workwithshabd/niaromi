@@ -1,11 +1,11 @@
 package niaromi.ui.watch
 
 private val seasonSuffixRegex = Regex(
-    """(?i)(?:\s*[:\-–—]\s*|\s+)(?:\(\s*)?\b(?:season\s*\d+|s\s*\d+|\d+(?:st|nd|rd|th)\s*season|part\s*\d+|cour\s*\d+|final\s*season|ii|iii|iv|v)\b(?:\s*\))?(?:\s*\(\s*(?:tv|sub|dub|uncensored|re)\s*\))?\s*$""",
+    """(?i)(?:\s*[:\-–—]\s*|\s+)(?:\(\s*)?(?:\b(?:season\s*\d+|\d+(?:st|nd|rd|th)\s*season|final\s*season|part\s*\d+|cour\s*\d+)\b(?:\s*[:\-–—]\s*.*)?|\b(?:s\s*\d+|ii|iii|iv|v)\b)(?:\s*\))?(?:\s*\(\s*(?:tv|sub|dub|uncensored|re)\s*\))?\s*$""",
 )
 
 private val seasonExtractRegex = Regex(
-    """(?i)\b(season\s*\d+|s\s*\d+|\d+(?:st|nd|rd|th)\s*season|part\s*\d+|cour\s*\d+|final\s*season|ii|iii|iv|v)\b\s*\)?(?:\s*\(\s*(?:tv|sub|dub|uncensored|re)\s*\))?\s*$""",
+    """(?i)\b(season\s*\d+|s\s*\d+|\d+(?:st|nd|rd|th)\s*season|part\s*\d+|cour\s*\d+|final\s*season|ii|iii|iv|v)\b(?:\s*\))?(?:\s*[:\-–—].*|\s*\(\s*(?:tv|sub|dub|uncensored|re)\s*\))?\s*$""",
 )
 
 private val trailingTagRegex = Regex("""(?i)\s*\(\s*(?:tv|sub|dub|uncensored|re)\s*\)\s*$""")

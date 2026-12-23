@@ -644,7 +644,7 @@ class VideoDownloadWorker(
             store.removeJob(key)
             notifications?.cancel(notificationId)
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Offline video download failed for $title" }
             mp4Temp.delete()
             mkvTemp.delete()

@@ -1,5 +1,6 @@
 package niaromi.ui.watch
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -529,6 +530,8 @@ internal fun PlayerOverlay(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+
+            BackHandler(enabled = sheet != null) { onDismissSheet() }
 
             AnimatedVisibility(
                 visible = sheet != null,
