@@ -73,6 +73,7 @@ private sealed class Page(val label: String) {
         val restored = cached
         var episodes by mutableStateOf(cached?.episodes)
         var seasons by mutableStateOf(cached?.seasons)
+        var activeSeason by mutableStateOf<SAnime?>(cached?.seasons?.firstOrNull())
     }
 }
 
@@ -245,28 +246,36 @@ internal fun WatchBrowser(
         return Page.SourceInfo(plugin, source)
     }
 
-    fun details(target: Page.Details) {
+    fun details(target: Page.Details, selectedSeason: SAnime? = null) {
         val title = target.title
         val anime = title.anime
         load({
             val source = origin(target).source
             if (anime.fetch_type == FetchType.Seasons) {
-                EpisodeList(seasons = source.getAnimeSeasonUpdate(anime, emptyList(), false, true).seasons)
+                val seasons = target.seasons?.takeIf { selectedSeason != null }
+                    ?: source.getAnimeSeasonUpdate(anime, emptyList(), false, true).seasons
+                val chosen = selectedSeason
+                    ?: target.activeSeason?.let { prev -> seasons.find { it.url == prev.url } }
+                    ?: seasons.firstOrNull()
+                val episodes = chosen?.let { season ->
+                    source.getAnimeEpisodeUpdate(season, emptyList(), false, true).episodes
+                }.orEmpty()
+                Triple(seasons, chosen, episodes)
             } else {
-                EpisodeList(episodes = source.getAnimeEpisodeUpdate(anime, emptyList(), false, true).episodes)
+                val episodes = source.getAnimeEpisodeUpdate(anime, emptyList(), false, true).episodes
+                Triple<List<SAnime>?, SAnime?, List<SEpisode>>(null, null, episodes)
             }
-        }) { list ->
-            if (list.episodes.isNullOrEmpty() && list.seasons.isNullOrEmpty() &&
+        }) { (seasons, chosen, episodes) ->
+            if (episodes.isEmpty() && seasons.isNullOrEmpty() &&
                 (target.episodes != null || target.seasons != null)
             ) {
                 error = "No updates returned. Keeping saved episodes."
             } else {
-                target.episodes = list.episodes
-                target.seasons = list.seasons
-                if (target.origin == null &&
-                    library.saved(title)
-                ) {
-                    list.episodes?.let { EpisodeFeed(context).record(title, title, it) }
+                target.seasons = seasons
+                target.activeSeason = chosen
+                target.episodes = episodes
+                if (target.origin == null && library.saved(title)) {
+                    EpisodeFeed(context).record(title, title, episodes)
                 }
             }
         }
@@ -274,6 +283,20 @@ internal fun WatchBrowser(
 
     fun streams(target: Page.Details, episode: SEpisode) {
         val id = episodeKey(target.title.key, episode)
+        val offlineFile = VideoDownloadStore(context).file(id)
+        if (offlineFile != null) {
+            play(
+                Intent(context.applicationContext, PlayerActivity::class.java)
+                    .setData(android.net.Uri.fromFile(offlineFile))
+                    .apply {
+                        putExtra("title", "${target.label} · ${episode.name}")
+                        putExtra("episodeNumber", trackedNumber(episode.episode_number))
+                        putExtra("episode", id)
+                        putExtra("series", target.title.encode())
+                    },
+            )
+            return
+        }
         val requestId = java.util.UUID.randomUUID().toString()
         val seriesEncoded = target.title.encode()
         val appContext = context.applicationContext
@@ -281,35 +304,59 @@ internal fun WatchBrowser(
         val maxHeight = maxAutoHeight(context)
         val episodeNumber = trackedNumber(episode.episode_number)
         val savedList = library.lists
-        val pendingStream = PendingStream(requestId) {
+        val titleKey = target.title.key
+        val titleLabel = target.label
+        val seasonsList = target.seasons.orEmpty()
+        val episodesList = target.episodes.orEmpty()
+        val activeSeasonUrl = target.activeSeason?.url
+        suspend fun resolveForEpisode(item: SEpisode): StreamSession {
             val origin = origin(target)
             val source = origin.source
-            suspend fun resolve(item: SEpisode): StreamSession {
-                val hosts = source.streams(item, origin.plugin.legacy)
+            suspend fun resolve(ep: SEpisode): StreamSession {
+                val hosts = source.streams(ep, origin.plugin.legacy)
                 val videos = source.videos(hosts, quickPlay = true)
                 check(videos.isNotEmpty()) { "No streams for this episode" }
                 val session = StreamSession(source, videos)
                 session.start(kbps, maxHeight)
                 return session
             }
-            try {
-                resolve(episode)
+            return try {
+                resolve(item)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (target.origin != null) throw e
                 val items = source.getAnimeEpisodeUpdate(target.title.anime, emptyList(), false, true).episodes
-                val fresh = items.firstOrNull { episodeKey(target.title.key, it) == id }
-                    ?: items.singleOrNull { it.name == episode.name && it.episode_number == episode.episode_number }
+                val itemKey = episodeKey(titleKey, item)
+                val fresh = items.firstOrNull { episodeKey(titleKey, it) == itemKey }
+                    ?: items.singleOrNull { it.name == item.name && it.episode_number == item.episode_number }
                     ?: throw e
                 savedList.save(target.title, EpisodeList(episodes = items))
                 resolve(fresh)
             }
         }
+        val pendingStream = PendingStream(requestId) { resolveForEpisode(episode) }
         StreamSession.pending = pendingStream
+        StreamSession.queue = if (episodesList.size > 1 || seasonsList.size > 1) {
+            EpisodeQueue(
+                seriesTitle = titleLabel,
+                seriesEncoded = seriesEncoded,
+                episodes = episodesList,
+                currentEpisodeKey = id,
+                keyFor = { ep -> episodeKey(titleKey, ep) },
+                seasons = seasonsList,
+                activeSeasonUrl = activeSeasonUrl,
+                resolveEpisode = ::resolveForEpisode,
+                loadSeasonEpisodes = { season ->
+                    origin(target).source.getAnimeEpisodeUpdate(season, emptyList(), false, true).episodes
+                },
+            )
+        } else {
+            null
+        }
         play(
             Intent(appContext, PlayerActivity::class.java).apply {
-                putExtra("title", "${target.label} · ${episode.name}")
+                putExtra("title", "$titleLabel · ${episode.name}")
                 putExtra("pendingStream", requestId)
                 putExtra("episodeNumber", episodeNumber)
                 putExtra("episode", id)
@@ -349,16 +396,67 @@ internal fun WatchBrowser(
     }
 
     if (page is Page.Details) {
+        val relatedSeasons = remember(siblings, page.title.key) {
+            val targetKey = seasonKey(page.title)
+            val matches = siblings.filter { seasonKey(it) == targetKey }
+            if (matches.any { it.key == page.title.key }) matches else matches + page.title
+        }.sortedWith(
+            compareBy<AnimeTitle> { it.anime.season_number.takeIf { n -> n > 0 } ?: Double.MAX_VALUE }
+                .thenBy { it.anime.title.length }
+                .thenBy { it.anime.title },
+        )
         key(page) {
             VideoDetails(
                 page.title, page.origin?.source, library, history, page.episodes, page.seasons,
                 siblings, onSelect,
                 revision, task != null, error,
-                { revision++ }, { details(page) }, onSearch, ::back,
+                { revision++ }, { details(page, page.activeSeason) }, onSearch, ::back,
                 { ep -> streams(page, ep) },
-                { season ->
-                    val title = AnimeTitle(pkg, page.title.sourceId, season)
-                    load({ library.lists.read(title) }) { stack.add(Page.Details(page.origin, title, it)) }
+                { season -> details(page, season) },
+                activeSeason = page.activeSeason,
+                relatedSeasons = relatedSeasons,
+                download = { ep ->
+                    val id = episodeKey(page.title.key, ep)
+                    val seriesEncoded = page.title.encode()
+                    val titleText = "${page.label} · ${ep.name}"
+                    val kbps = networkKbps(context)
+                    val maxHeight = maxAutoHeight(context)
+                    android.widget.Toast.makeText(context, "Preparing download…", android.widget.Toast.LENGTH_SHORT)
+                        .show()
+                    scope.launch {
+                        try {
+                            val activeVideo = withContext(Dispatchers.IO) {
+                                val origin = origin(page)
+                                val source = origin.source
+                                val hosts = source.streams(ep, origin.plugin.legacy)
+                                val videos = source.videos(hosts, quickPlay = true)
+                                check(videos.isNotEmpty()) { "No streams for this episode" }
+                                val session = StreamSession(source, videos)
+                                session.start(kbps, maxHeight)
+                                session.activeVideo
+                            }
+                            VideoDownloadWorker.enqueue(
+                                context.applicationContext,
+                                id,
+                                titleText,
+                                activeVideo,
+                                seriesEncoded,
+                            )
+                            android.widget.Toast.makeText(
+                                context,
+                                "Downloading ${ep.name}…",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(
+                                context,
+                                e.message?.take(120) ?: "Could not start download",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
                 },
             )
         }

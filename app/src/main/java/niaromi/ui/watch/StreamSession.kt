@@ -59,6 +59,8 @@ internal class StreamSession(private val source: AnimeSource, val choices: List<
     lateinit var selected: Video
         private set
     private lateinit var stream: Video
+    val activeVideo: Video
+        get() = stream
     var automatic = true
     private var maxHeight = Int.MAX_VALUE
     val label: String
@@ -103,10 +105,25 @@ internal class StreamSession(private val source: AnimeSource, val choices: List<
         // Extension callbacks and short-lived stream credentials stay in memory for the current player.
         var active: StreamSession? = null
         var pending: PendingStream? = null
+        var queue: EpisodeQueue? = null
     }
 }
 
 internal class PendingStream(
     val id: String,
     val resolve: suspend () -> StreamSession,
+)
+
+internal class EpisodeQueue(
+    val seriesTitle: String,
+    val seriesEncoded: String,
+    val episodes: List<eu.kanade.tachiyomi.animesource.model.SEpisode>,
+    val currentEpisodeKey: String,
+    val keyFor: (eu.kanade.tachiyomi.animesource.model.SEpisode) -> String,
+    val seasons: List<eu.kanade.tachiyomi.animesource.model.SAnime> = emptyList(),
+    val activeSeasonUrl: String? = null,
+    val resolveEpisode: suspend (eu.kanade.tachiyomi.animesource.model.SEpisode) -> StreamSession,
+    val loadSeasonEpisodes: suspend (eu.kanade.tachiyomi.animesource.model.SAnime) -> List<
+        eu.kanade.tachiyomi.animesource.model.SEpisode,
+        > = { emptyList() },
 )

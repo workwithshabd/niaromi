@@ -132,7 +132,11 @@ fun WatchTab(onExplore: (String?) -> Unit) {
 
     @Composable
     fun BoxScope.Actions(title: AnimeTitle, updates: Int? = null) {
-        val counts = remember(title.key, revision, releases) { library.counts(title) }
+        val counts = remember(title.key, revision, releases, titles) {
+            val group = titles.filter { seasonKey(it) == seasonKey(title) }
+            val parts = group.mapNotNull { library.counts(it) }
+            if (parts.isEmpty()) null else parts.sumOf { it.first } to parts.sumOf { it.second }
+        }
         ChapterCounts(counts?.first, counts?.second, updates?.takeIf { showCount }, episodes = true)
         TitlePlayButton(title.anime.title, Modifier.align(Alignment.BottomEnd)) { open(title, true) }
     }
@@ -168,23 +172,24 @@ fun WatchTab(onExplore: (String?) -> Unit) {
         val matches = titles.filter { it.anime.title.contains(query.trim(), true) }.let {
             if (reverse) it.reversed() else it
         }
+        val grouped = if (query.isBlank()) groupSeries(matches).map { it.first() } else matches
         buildList {
-            add(HomeShelf(0L, if (query.isBlank()) "All titles" else "Results", matches))
-            val savedKeys = saved.map { it.key }.toSet()
-            val laterKeys = later.map { it.key }.toSet()
-            add(HomeShelf(1L, "Watchlist", matches.filter { it.key in laterKeys }))
-            add(HomeShelf(2L, "Library", matches.filter { it.key in savedKeys }))
+            add(HomeShelf(0L, if (query.isBlank()) "All titles" else "Results", grouped))
+            val savedKeys = saved.map { seasonKey(it) }.toSet()
+            val laterKeys = later.map { seasonKey(it) }.toSet()
+            add(HomeShelf(1L, "Watchlist", grouped.filter { seasonKey(it) in laterKeys }))
+            add(HomeShelf(2L, "Library", grouped.filter { seasonKey(it) in savedKeys }))
             val groups = library.playlists(titles)
             groups.forEachIndexed { index, name ->
                 add(
                     HomeShelf(
                         index + 3L,
                         name,
-                        matches.filter { name in library.collections(it) },
+                        grouped.filter { name in library.collections(it) },
                     ),
                 )
             }
-            matches.groupBy { it.pkg }.entries.sortedBy { it.key }.forEachIndexed { index, entry ->
+            grouped.groupBy { it.pkg }.entries.sortedBy { it.key }.forEachIndexed { index, entry ->
                 val name = entry.key.substringAfterLast('.').replaceFirstChar { it.titlecase() }
                 add(HomeShelf(index + 3L + groups.size, name, entry.value))
             }

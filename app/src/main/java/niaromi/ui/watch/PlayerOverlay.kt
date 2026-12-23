@@ -3,8 +3,13 @@ package niaromi.ui.watch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,27 +38,36 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import niaromi.icons.materialsymbols.MaterialSymbols
-import niaromi.icons.materialsymbols.rounded.KeyboardArrowDown
+import niaromi.icons.materialsymbols.rounded.Close
+import niaromi.icons.materialsymbols.rounded.Crop
+import niaromi.icons.materialsymbols.rounded.Download
+import niaromi.icons.materialsymbols.rounded.FormatListNumbered
 import niaromi.icons.materialsymbols.rounded.MobileRotate
 import niaromi.icons.materialsymbols.rounded.Settings
 import niaromi.icons.materialsymbols.roundedfilled.Pause
 import niaromi.icons.materialsymbols.roundedfilled.PlayArrow
+import kotlin.math.roundToInt
 
 internal class PlayerHud {
     var visible by mutableStateOf(true)
@@ -75,14 +90,25 @@ internal fun playerTime(s: Int): String {
 }
 
 private val Ice = Color(0xFFB6E8D9)
-private val Glass = Color(0x8020232D)
+private val SurfacePill = Color(0x991C1F26)
+private val PillBorder = Color(0x2EFFFFFF)
 
 @Composable
 internal fun PlayerOverlay(
     hud: PlayerHud,
     title: String,
     quality: String?,
+    fitLabel: String,
+    zoomLevel: Float,
+    volume: Float,
+    canDownload: Boolean,
+    hasEpisodes: Boolean = false,
     chooseQuality: () -> Unit,
+    cycleFit: () -> Unit,
+    onZoomChange: (Float) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onDownload: () -> Unit,
+    onEpisodes: () -> Unit = {},
     close: () -> Unit,
     toggle: () -> Unit,
     seek: (Int) -> Unit,
@@ -93,98 +119,217 @@ internal fun PlayerOverlay(
     rotate: () -> Unit = {},
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
-    var jump by remember { mutableStateOf<String?>(null) }
+    var bubble by remember { mutableStateOf<String?>(null) }
+    var currentZoom by remember(zoomLevel) { mutableFloatStateOf(zoomLevel) }
     LaunchedEffect(hud.visible, hud.interaction, hud.playing, scrub, hud.waiting) {
         if (hud.visible && hud.playing && scrub == null && !hud.waiting) {
             delay(3500)
             hud.visible = false
         }
     }
-    LaunchedEffect(jump, hud.interaction) {
-        delay(650)
-        jump = null
+    LaunchedEffect(bubble, hud.interaction) {
+        if (bubble != null) {
+            delay(750)
+            bubble = null
+        }
     }
     fun skip(delta: Int) {
         seek((hud.seconds + delta).coerceIn(0, hud.duration.coerceAtLeast(0)))
         hud.interaction++
-        jump = if (delta > 0) "+10 s" else "−10 s"
+        bubble = if (delta > 0) "+10 s" else "−10 s"
     }
+    val seriesName = title.substringBefore(" · ")
+    val episodeName = title.substringAfter(" · ", missingDelimiterValue = "")
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Ice)) {
         Box(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { if (hud.visible) hud.visible = false else hud.show() },
-                    onDoubleTap = { if (hud.duration > 0) skip(if (it.x < size.width / 2) -10 else 10) },
-                )
-            },
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var pinched = false
+                        do {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } >= 2) {
+                                val zoom = event.calculateZoom()
+                                if (zoom != 1f) {
+                                    pinched = true
+                                    val next = (currentZoom + (zoom - 1f) * 1.4f).coerceIn(0f, 1f)
+                                    currentZoom = next
+                                    onZoomChange(next)
+                                    bubble = when {
+                                        next <= 0.03f -> "Fit"
+                                        next >= 0.97f -> "Fill"
+                                        else -> "Zoom ${(next * 100).roundToInt()}%"
+                                    }
+                                    hud.interaction++
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed } && pinched)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { if (hud.visible) hud.visible = false else hud.show() },
+                        onDoubleTap = { if (hud.duration > 0) skip(if (it.x < size.width / 2) -10 else 10) },
+                    )
+                },
         ) {
             AnimatedVisibility(hud.visible, enter = fadeIn(), exit = fadeOut()) {
                 Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xE0080910), Color(0x44080910), Color(0x33080910), Color(0xED080910)),
-                        ),
-                    ).windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 22.dp, vertical = 8.dp),
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xD9090B10), Color(0x33090B10), Color(0x22090B10), Color(0xE8090B10)),
+                            ),
+                        )
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = close) {
-                            Icon(
-                                MaterialSymbols.Rounded.KeyboardArrowDown,
-                                "Close player",
-                                Modifier.size(30.dp),
-                                Color.White,
-                            )
+                    // Top bar matching Material 3 layout: Close + utility group on left, Volume pill on right
+                    Row(
+                        Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(SurfacePill)
+                                .border(1.dp, PillBorder, CircleShape)
+                                .clickable(onClick = close),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(MaterialSymbols.Rounded.Close, "Close player", Modifier.size(22.dp), Color.White)
                         }
-                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                            Text(
-                                title.substringBefore(" · "),
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (" · " in title) {
-                                Text(
-                                    title.substringAfter(" · "),
-                                    color = Color(0xFFD3D6E1),
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                        Row(
+                            Modifier
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(SurfacePill)
+                                .border(1.dp, PillBorder, CircleShape)
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    hud.show()
+                                    rotate()
+                                },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    MaterialSymbols.Rounded.MobileRotate,
+                                    "Rotate screen",
+                                    Modifier.size(20.dp),
+                                    Color.White,
                                 )
                             }
+                            IconButton(
+                                onClick = {
+                                    hud.show()
+                                    cycleFit()
+                                    bubble = fitLabel
+                                },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    MaterialSymbols.Rounded.Crop,
+                                    "Video fit: $fitLabel",
+                                    Modifier.size(20.dp),
+                                    Color.White,
+                                )
+                            }
+                            if (canDownload) {
+                                IconButton(
+                                    onClick = {
+                                        hud.show()
+                                        onDownload()
+                                    },
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Icon(
+                                        MaterialSymbols.Rounded.Download,
+                                        "Save offline",
+                                        Modifier.size(20.dp),
+                                        Color.White,
+                                    )
+                                }
+                            }
                         }
-                        if (!quality.isNullOrBlank()) {
-                            Text(
-                                quality,
-                                Modifier.clickable(onClick = chooseQuality).padding(10.dp),
-                                color = Ice,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End,
+                        Spacer(Modifier.weight(1f))
+                        Row(
+                            Modifier
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(SurfacePill)
+                                .border(1.dp, PillBorder, CircleShape)
+                                .padding(start = 12.dp, end = if (hasEpisodes) 4.dp else 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Slider(
+                                value = volume.coerceIn(0f, 1f),
+                                onValueChange = {
+                                    onVolumeChange(it)
+                                    hud.interaction++
+                                },
+                                modifier = Modifier.width(96.dp).height(28.dp),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                ),
                             )
-                        }
-                        IconButton(onClick = {
-                            hud.show()
-                            settings()
-                        }) {
-                            Icon(MaterialSymbols.Rounded.Settings, "Playback settings", tint = Color.White)
+                            SpeakerIcon(volume = volume, modifier = Modifier.size(18.dp))
+                            if (hasEpisodes) {
+                                Box(
+                                    Modifier
+                                        .width(1.dp)
+                                        .height(18.dp)
+                                        .background(Color.White.copy(alpha = 0.22f)),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        hud.show()
+                                        onEpisodes()
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        MaterialSymbols.Rounded.FormatListNumbered,
+                                        "Episodes and seasons",
+                                        Modifier.size(20.dp),
+                                        Color.White,
+                                    )
+                                }
+                            }
                         }
                     }
+
+                    // Center transport controls: -10, Play/Pause, +10
                     if (!hud.waiting) {
                         Row(
                             Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            horizontalArrangement = Arrangement.spacedBy(26.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            PlayerPill("−10 s") { skip(-10) }
-                            IconButton(
-                                onClick = {
-                                    toggle()
-                                    hud.show()
-                                },
-                                modifier = Modifier.size(68.dp).background(Ice, CircleShape),
+                            CircleControl(label = "−10", size = 56.dp, onClick = { skip(-10) })
+                            Box(
+                                Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(SurfacePill)
+                                    .border(1.dp, PillBorder, CircleShape)
+                                    .clickable {
+                                        toggle()
+                                        hud.show()
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
                                 val icon = if (hud.playing) {
                                     MaterialSymbols.RoundedFilled.Pause
@@ -194,45 +339,88 @@ internal fun PlayerOverlay(
                                 Icon(
                                     icon,
                                     if (hud.playing) "Pause" else "Play",
-                                    Modifier.size(34.dp),
-                                    Color(0xFF10221E),
+                                    Modifier.size(38.dp),
+                                    Color.White,
                                 )
                             }
-                            PlayerPill("+10 s") { skip(10) }
+                            CircleControl(label = "+10", size = 56.dp, onClick = { skip(10) })
                         }
                     }
-                    Column(Modifier.align(Alignment.BottomCenter)) {
+
+                    // Bottom area: Title + right action pill above scrubber, compact pills below
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text(
-                                playerTime(scrub?.toInt() ?: hud.seconds),
-                                color = Ice,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text("/  " + playerTime(hud.duration), color = Color.LightGray, fontSize = 13.sp)
-                            Spacer(Modifier.weight(1f))
-                            PlayerPill("Audio") {
-                                hud.show()
-                                audio()
+                            Column(Modifier.weight(1f)) {
+                                if (episodeName.isNotBlank()) {
+                                    Text(
+                                        episodeName,
+                                        color = Color(0xFFD3D6E1),
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    seriesName,
+                                    color = Color.White,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            PlayerPill("Subtitles") {
-                                hud.show()
-                                captions()
-                            }
-                            IconButton(onClick = {
-                                hud.show()
-                                rotate()
-                            }) {
-                                Icon(MaterialSymbols.Rounded.MobileRotate, "Rotate screen", tint = Color.White)
+                            Row(
+                                Modifier
+                                    .height(42.dp)
+                                    .clip(CircleShape)
+                                    .background(SurfacePill)
+                                    .border(1.dp, PillBorder, CircleShape)
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                PillTextAction("CC") {
+                                    hud.show()
+                                    captions()
+                                }
+                                PillTextAction("Audio") {
+                                    hud.show()
+                                    audio()
+                                }
+                                IconButton(
+                                    onClick = {
+                                        hud.show()
+                                        settings()
+                                    },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        MaterialSymbols.Rounded.Settings,
+                                        "Playback settings",
+                                        Modifier.size(20.dp),
+                                        Color.White,
+                                    )
+                                }
                             }
                         }
+
                         Box(contentAlignment = Alignment.CenterStart) {
                             val end = hud.duration.coerceAtLeast(1).toFloat()
                             val buffered = (hud.buffered / end).coerceIn(0f, 1f)
-                            Box(Modifier.fillMaxWidth(buffered).height(4.dp).background(Color(0x60FFFFFF)))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(buffered)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x55FFFFFF)),
+                            )
                             Slider(
                                 value = (scrub ?: hud.seconds.toFloat()).coerceIn(0f, end),
                                 onValueChange = { scrub = it },
@@ -243,17 +431,36 @@ internal fun PlayerOverlay(
                                     scrub = null
                                     hud.show()
                                 },
-                                modifier = Modifier.fillMaxWidth().height(40.dp),
+                                modifier = Modifier.fillMaxWidth().height(34.dp),
                                 colors = SliderDefaults.colors(
-                                    thumbColor = Ice,
-                                    activeTrackColor = Ice,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                                 ),
                             )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BottomPill(
+                                "${playerTime(scrub?.toInt() ?: hud.seconds)} / ${playerTime(hud.duration)}",
+                                onClick = { hud.show() },
+                            )
+                            if (!quality.isNullOrBlank()) {
+                                BottomPill(quality, onClick = chooseQuality, accent = true)
+                            }
+                            BottomPill(fitLabel, onClick = {
+                                hud.show()
+                                cycleFit()
+                                bubble = fitLabel
+                            })
                         }
                     }
                 }
             }
+
             if (hud.waiting) {
                 Column(
                     Modifier.align(Alignment.Center),
@@ -262,36 +469,123 @@ internal fun PlayerOverlay(
                     CircularProgressIndicator(Modifier.size(36.dp), color = Ice, strokeWidth = 3.dp)
                     Spacer(Modifier.height(8.dp))
                     if (hud.retry) {
-                        PlayerPill("Reconnect", reconnect)
+                        BottomPill("Reconnect", reconnect, accent = true)
                     } else {
                         Text(
-                            if (hud.duration >
-                                0
-                            ) {
-                                "Buffering…"
-                            } else {
-                                "Connecting…"
-                            },
+                            if (hud.duration > 0) "Buffering…" else "Connecting…",
                             color = Color.White,
                             fontSize = 13.sp,
                         )
                     }
                 }
             }
-            jump?.let {
-                val bubble = Modifier.align(Alignment.Center).background(Glass, CircleShape)
-                Text(it, bubble.padding(12.dp), color = Color.White)
+
+            bubble?.let {
+                Text(
+                    it,
+                    Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(SurfacePill)
+                        .border(1.dp, PillBorder, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PlayerPill(label: String, action: () -> Unit) {
+private fun CircleControl(label: String, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     Box(
-        Modifier.height(44.dp).background(Glass, CircleShape).clickable(onClick = action).padding(horizontal = 17.dp),
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(SurfacePill)
+            .border(1.dp, PillBorder, CircleShape)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+        Text(label, fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun PillTextAction(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun BottomPill(label: String, onClick: () -> Unit, accent: Boolean = false) {
+    Box(
+        Modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(SurfacePill)
+            .border(1.dp, PillBorder, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            color = if (accent) Ice else Color.White,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SpeakerIcon(volume: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val speaker = Path().apply {
+            moveTo(w * 0.10f, h * 0.36f)
+            lineTo(w * 0.30f, h * 0.36f)
+            lineTo(w * 0.54f, h * 0.16f)
+            lineTo(w * 0.54f, h * 0.84f)
+            lineTo(w * 0.30f, h * 0.64f)
+            lineTo(w * 0.10f, h * 0.64f)
+            close()
+        }
+        drawPath(speaker, Color.White)
+        if (volume > 0.05f) {
+            drawArc(
+                color = Color.White,
+                startAngle = -55f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(w * 0.44f, h * 0.28f),
+                size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.44f),
+                style = Stroke(width = w * 0.09f, cap = StrokeCap.Round),
+            )
+        }
+        if (volume > 0.55f) {
+            drawArc(
+                color = Color.White,
+                startAngle = -55f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(w * 0.36f, h * 0.14f),
+                size = androidx.compose.ui.geometry.Size(w * 0.56f, h * 0.72f),
+                style = Stroke(width = w * 0.09f, cap = StrokeCap.Round),
+            )
+        }
     }
 }

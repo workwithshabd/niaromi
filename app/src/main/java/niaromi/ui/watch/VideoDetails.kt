@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
@@ -94,9 +97,13 @@ internal fun VideoDetails(
     back: () -> Unit,
     play: (SEpisode) -> Unit,
     season: (SAnime) -> Unit,
+    activeSeason: SAnime? = null,
+    relatedSeasons: List<AnimeTitle> = emptyList(),
+    download: (SEpisode) -> Unit = {},
 ) {
     val context = LocalContext.current
     val navigator = LocalNavigator.current
+    val downloads = remember(context) { VideoDownloadStore(context) }
     var saved by remember { mutableStateOf(library.contains(title)) }
     var later by remember { mutableStateOf(library.contains(title, true)) }
     var notes by remember { mutableStateOf(library.notes(title)) }
@@ -172,10 +179,47 @@ internal fun VideoDetails(
         scope.launch { list.animateScrollToItem(1) }
     }
     fun favorite() {
+        val adding = !saved
         library.toggle(title)
         saved = !saved
         library.metadata(title, details)
         onChanged()
+        if (adding && source != null) {
+            val rootName = baseTitle(name)
+            scope.launch {
+                val added = withContext(Dispatchers.IO) {
+                    val discovered = mutableListOf<SAnime>()
+                    if (source.supportsRelatedAnime) {
+                        runCatching { source.getRelatedAnimeList(title.anime) }
+                            .getOrNull()
+                            ?.flatMap { it.animes }
+                            ?.filter { baseTitle(it.title).equals(rootName, true) && it.url != title.anime.url }
+                            ?.let(discovered::addAll)
+                    }
+                    runCatching { source.getSearchAnime(1, rootName, AnimeFilterList()).animes }
+                        .getOrNull()
+                        ?.filter { baseTitle(it.title).equals(rootName, true) && it.url != title.anime.url }
+                        ?.let(discovered::addAll)
+                    discovered.distinctBy { it.url }.mapNotNull { candidate ->
+                        val item = AnimeTitle(title.pkg, title.sourceId, candidate)
+                        if (!library.contains(item)) {
+                            library.toggle(item)
+                            item
+                        } else {
+                            null
+                        }
+                    }
+                }
+                if (added.isNotEmpty()) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Added ${added.size} related season${if (added.size == 1) "" else "s"}",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                    onChanged()
+                }
+            }
+        }
     }
     fun laterList() {
         library.toggle(title, true)
@@ -281,7 +325,14 @@ internal fun VideoDetails(
                             }
                         }, pagerState = pager,
                         pageKey = { group[it].key }, allowScroll = group.size > 1,
-                        action = if (seasons != null) "Seasons" else "Watch Now", secondary = watchLabel,
+                        action = if (seasons != null &&
+                            episodes == null
+                        ) {
+                            "Seasons"
+                        } else {
+                            "Watch Now"
+                        },
+                        secondary = watchLabel,
                         secondaryIcon = if (later) {
                             MaterialSymbols.RoundedFilled.Bookmark
                         } else {
@@ -290,6 +341,38 @@ internal fun VideoDetails(
                         onPreview = { preview = true },
                     )
                 }
+                val seasonList = seasons.orEmpty()
+                if (seasonList.isNotEmpty() || relatedSeasons.size > 1) {
+                    item {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (seasonList.isNotEmpty()) {
+                                items(seasonList.size) { index ->
+                                    val entry = seasonList[index]
+                                    val selected =
+                                        activeSeason?.url == entry.url || (activeSeason == null && index == 0)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { if (!selected) season(entry) },
+                                        label = { Text(seasonLabel(entry.title, index)) },
+                                    )
+                                }
+                            } else {
+                                items(relatedSeasons.size) { index ->
+                                    val entry = relatedSeasons[index]
+                                    val selected = entry.key == title.key
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { if (!selected) onSelect(entry) },
+                                        label = { Text(seasonLabel(entry.anime.title, index)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     if (episodes == null && seasons == null) {
                         library.counts(title)?.let { (total, left) ->
@@ -297,22 +380,21 @@ internal fun VideoDetails(
                             EditorialDetailCount("Episodes ($total)", seen, "$seen / $total watched")
                         }
                     } else {
-                        val label = if (seasons != null) {
-                            "Seasons (${seasons.size})"
-                        } else {
-                            (if (filter == "All") "Episodes" else filter) + " (${shown.size})"
-                        }
+                        val label = (if (filter == "All") "Episodes" else filter) + " (${shown.size})"
                         EditorialDetailCount(label, watched.size.toLong(), "${watched.size} / ${all.size} watched")
                     }
                 }
-                items(seasons.orEmpty()) { entry ->
-                    MangaEditorialChapterRow(Chapter.create().copy(name = entry.title), { season(entry) })
-                }
                 items(shown) { ep ->
-                    val seconds = remember(ep, revision) { history.position(id(ep)) / 1000 }
+                    val epKey = id(ep)
+                    val seconds = remember(ep, revision) { history.position(epKey) / 1000 }
+                    val offline = remember(ep, revision) { downloads.isDownloaded(epKey) }
+                    val prefix = listOfNotNull(
+                        if (offline) "Offline" else null,
+                        if (seconds > 0) playerTime(seconds) else null,
+                    ).joinToString(" · ")
                     MangaEditorialChapterRow(
                         Chapter.create().copy(
-                            name = if (seconds > 0) "${playerTime(seconds)} · ${ep.name}" else ep.name,
+                            name = if (prefix.isNotEmpty()) "$prefix · ${ep.name}" else ep.name,
                             read = ep in watched,
                             bookmark = ep in marked,
                             dateUpload = ep.date_upload.takeIf { it > 0 }?.let { Instant.fromEpochMilliseconds(it) },
@@ -337,6 +419,16 @@ internal fun VideoDetails(
                     action = null
                     play(episode)
                 }) { Text("Play") }
+                val offline = downloads.isDownloaded(key)
+                TextButton(onClick = {
+                    action = null
+                    if (offline) {
+                        downloads.remove(key)
+                        onChanged()
+                    } else {
+                        download(episode)
+                    }
+                }) { Text(if (offline) "Delete download" else "Download offline") }
                 TextButton(onClick = {
                     val mark = episode !in watched
                     val number = trackedNumber(episode.episode_number)

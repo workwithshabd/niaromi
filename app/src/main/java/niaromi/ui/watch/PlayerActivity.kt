@@ -163,13 +163,26 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     private var lastChange = SystemClock.elapsedRealtime()
     private var fastSamples = 0
     private var choosing = false
+    private var handingOff = false
 
-    private var fitMode = 0
+    private val fitModeState = androidx.compose.runtime.mutableIntStateOf(0)
+    private val zoomState = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val volumeState = androidx.compose.runtime.mutableFloatStateOf(1f)
+    private val canDownloadState = mutableStateOf(false)
+    private val hasEpisodesState = mutableStateOf(false)
+    private var fitMode: Int
+        get() = fitModeState.intValue
+        set(value) {
+            fitModeState.intValue = value
+        }
     private var portrait = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
         super.onCreate(savedInstanceState)
+        val maxVol = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        volumeState.floatValue = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
+        hasEpisodesState.value = StreamSession.queue != null
         session = StreamSession.active?.takeIf { it.id == intent.getStringExtra("session") }
         session?.let {
             val current = it.intent(this, titleText)
@@ -221,6 +234,9 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                 intent.data = current.data
                 intent.putExtras(current)
                 qualityLabel.value = resolved.label
+                canDownloadState.value = episode != null && intent.data?.scheme in listOf("http", "https")
+            } else {
+                canDownloadState.value = episode != null && uri.scheme in listOf("http", "https") && session != null
             }
             val dir = File(filesDir, "mpv")
             val path = try {
@@ -237,6 +253,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                             descriptor = fd
                             "fd://${fd.fd}"
                         }
+                        "file" -> requireNotNull(uri.path)
                         "https", "http" -> streamUrl(uri.toString())
                         else -> error("Unsupported video")
                     }
@@ -333,13 +350,66 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         root.addView(
             androidx.compose.ui.platform.ComposeView(this).apply {
                 setContent {
+                    val fitLabel = when (fitModeState.intValue) {
+                        1 -> "Fill"
+                        2 -> "Stretch"
+                        else -> "Fit"
+                    }
                     PlayerOverlay(
-                        hud, titleText, qualityLabel.value, ::chooseQuality, { finish() },
-                        {
+                        hud = hud,
+                        title = titleText,
+                        quality = qualityLabel.value,
+                        fitLabel = fitLabel,
+                        zoomLevel = zoomState.floatValue,
+                        volume = volumeState.floatValue,
+                        canDownload = canDownloadState.value,
+                        hasEpisodes = hasEpisodesState.value,
+                        chooseQuality = ::chooseQuality,
+                        cycleFit = {
+                            val next = (fitMode + 1) % 3
+                            fitMode = next
+                            applyVideoFit(next)
+                        },
+                        onZoomChange = { zoom ->
+                            zoomState.floatValue = zoom
+                            fitMode = if (zoom >= 0.97f) 1 else 0
+                            if (surface != null && !isFinishing && !isDestroyed && ::engine.isInitialized) {
+                                engine.setPropertyString("keepaspect", "yes")
+                                engine.setPropertyDouble("panscan", zoom.toDouble())
+                            }
+                        },
+                        onVolumeChange = { level ->
+                            volumeState.floatValue = level
+                            val maxVol = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            audio.setStreamVolume(
+                                AudioManager.STREAM_MUSIC,
+                                (level * maxVol).toInt().coerceIn(0, maxVol),
+                                0,
+                            )
+                        },
+                        onDownload = {
+                            val epKey = episode ?: return@PlayerOverlay
+                            val active = session?.activeVideo ?: return@PlayerOverlay
+                            VideoDownloadWorker.enqueue(
+                                applicationContext,
+                                epKey,
+                                titleText,
+                                active,
+                                intent.getStringExtra("series"),
+                            )
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                "Downloading for offline viewing…",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        onEpisodes = ::chooseEpisodeOrSeason,
+                        close = { finish() },
+                        toggle = {
                             playing = !playing
                             updatePlayback()
                         },
-                        { seconds ->
+                        seek = { seconds ->
                             if (ready) {
                                 hud.seconds = seconds
                                 hud.waiting = true
@@ -351,12 +421,14 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                                 }
                             }
                         },
-                        { if (ready) tracks(false) }, { if (ready) tracks(true) },
-                        { if (ready) playbackOptions() }, {
+                        audio = { if (ready) tracks(false) },
+                        captions = { if (ready) tracks(true) },
+                        settings = { if (ready) playbackOptions() },
+                        reconnect = {
                             saveTime()
                             recreate()
                         },
-                        {
+                        rotate = {
                             portrait = !portrait
                             requestedOrientation = if (portrait) {
                                 android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -369,6 +441,94 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
             },
             FrameLayout.LayoutParams(-1, -1),
         )
+    }
+
+    private fun chooseEpisodeOrSeason() {
+        val queue = StreamSession.queue ?: return
+        val hasSeasons = queue.seasons.size > 1
+        val labels = buildList {
+            if (hasSeasons) {
+                queue.seasons.forEachIndexed { index, season ->
+                    val prefix = if (season.url == queue.activeSeasonUrl) "▶ " else ""
+                    add("${prefix}Season: ${seasonLabel(season.title, index)}")
+                }
+            }
+            queue.episodes.forEach { ep ->
+                val prefix = if (queue.keyFor(ep) == queue.currentEpisodeKey) "▶ " else ""
+                add("$prefix${ep.name}")
+            }
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(if (hasSeasons) "Seasons & Episodes" else "Episodes")
+            .setItems(labels) { dialog, index ->
+                dialog.dismiss()
+                if (hasSeasons && index < queue.seasons.size) {
+                    val chosenSeason = queue.seasons[index]
+                    lifecycleScope.launch {
+                        try {
+                            val eps = withContext(Dispatchers.IO) { queue.loadSeasonEpisodes(chosenSeason) }
+                            if (eps.isEmpty()) {
+                                Toast.makeText(
+                                    this@PlayerActivity,
+                                    "No episodes in this season",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                return@launch
+                            }
+                            StreamSession.queue = EpisodeQueue(
+                                seriesTitle = queue.seriesTitle,
+                                seriesEncoded = queue.seriesEncoded,
+                                episodes = eps,
+                                currentEpisodeKey = queue.currentEpisodeKey,
+                                keyFor = queue.keyFor,
+                                seasons = queue.seasons,
+                                activeSeasonUrl = chosenSeason.url,
+                                resolveEpisode = queue.resolveEpisode,
+                                loadSeasonEpisodes = queue.loadSeasonEpisodes,
+                            )
+                            chooseEpisodeOrSeason()
+                        } catch (e: Exception) {
+                            coroutineContext.ensureActive()
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                e.message?.take(100) ?: "Could not load season",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                } else {
+                    val epIndex = if (hasSeasons) index - queue.seasons.size else index
+                    val chosenEp = queue.episodes.getOrNull(epIndex) ?: return@setItems
+                    val epKey = queue.keyFor(chosenEp)
+                    val requestId = java.util.UUID.randomUUID().toString()
+                    saveTime()
+                    handingOff = true
+                    StreamSession.pending = PendingStream(requestId) { queue.resolveEpisode(chosenEp) }
+                    StreamSession.queue = EpisodeQueue(
+                        seriesTitle = queue.seriesTitle,
+                        seriesEncoded = queue.seriesEncoded,
+                        episodes = queue.episodes,
+                        currentEpisodeKey = epKey,
+                        keyFor = queue.keyFor,
+                        seasons = queue.seasons,
+                        activeSeasonUrl = queue.activeSeasonUrl,
+                        resolveEpisode = queue.resolveEpisode,
+                        loadSeasonEpisodes = queue.loadSeasonEpisodes,
+                    )
+                    startActivity(
+                        Intent(this, PlayerActivity::class.java).apply {
+                            putExtra("title", "${queue.seriesTitle} · ${chosenEp.name}")
+                            putExtra("pendingStream", requestId)
+                            putExtra("episodeNumber", trackedNumber(chosenEp.episode_number))
+                            putExtra("episode", epKey)
+                            putExtra("series", queue.seriesEncoded)
+                        },
+                    )
+                    finish()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun chooseQuality() {
@@ -430,7 +590,15 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     }
 
     private fun playbackOptions() {
-        val names = arrayOf("Speed", "Subtitle size", "Subtitle delay", "Audio delay", "Video fit")
+        val canDownload = episode != null && uri.scheme in listOf("http", "https") && session != null
+        val names = buildList {
+            add("Speed")
+            add("Subtitle size")
+            add("Subtitle delay")
+            add("Audio delay")
+            add("Video fit")
+            if (canDownload) add("Save offline")
+        }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Playback").setItems(names) { _, index ->
             when (index) {
                 0 -> adjust(names[index], "speed", listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0), "×")
@@ -443,27 +611,43 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                     },
                     " s",
                 )
-                else -> AlertDialog.Builder(this).setTitle(names[index])
+                4 -> AlertDialog.Builder(this).setTitle(names[index])
                     .setSingleChoiceItems(arrayOf("Fit", "Fill", "Stretch"), fitMode) { dialog, choice ->
                         fitMode = choice
                         applyVideoFit(choice)
                         dialog.dismiss()
                     }.show()
+                5 -> {
+                    val epKey = episode ?: return@setItems
+                    val active = session?.activeVideo ?: return@setItems
+                    VideoDownloadWorker.enqueue(
+                        applicationContext,
+                        epKey,
+                        titleText,
+                        active,
+                        intent.getStringExtra("series"),
+                    )
+                    Toast.makeText(this, "Downloading for offline viewing…", Toast.LENGTH_SHORT).show()
+                }
             }
         }.show()
     }
 
     private fun applyVideoFit(choice: Int) {
+        if (!::engine.isInitialized) return
         when (choice) {
             1 -> {
+                zoomState.floatValue = 1f
                 engine.setPropertyString("keepaspect", "yes")
                 engine.setPropertyDouble("panscan", 1.0)
             }
             2 -> {
+                zoomState.floatValue = 0f
                 engine.setPropertyString("keepaspect", "no")
                 engine.setPropertyDouble("panscan", 0.0)
             }
             else -> {
+                zoomState.floatValue = 0f
                 engine.setPropertyString("keepaspect", "yes")
                 engine.setPropertyDouble("panscan", 0.0)
             }
@@ -559,7 +743,8 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                             hud.duration = duration
                             hud.buffered = hud.seconds + cacheDuration
                             hud.waiting = waitFlag
-                            val waiting = resumed && playing && hud.waiting && uri.scheme != "content"
+                            val waiting = resumed && playing && hud.waiting &&
+                                uri.scheme !in listOf("content", "file")
                             waitingSince = if (waiting) waitingSince ?: now else null
                             val elapsed = now - (waitingSince ?: now)
                             adapt(now, elapsed)
@@ -688,7 +873,8 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     }
 
     override fun onDestroy() {
-        if (isFinishing && session === StreamSession.active) StreamSession.active = null
+        if (isFinishing && session != null && session === StreamSession.active) StreamSession.active = null
+        if (isFinishing && !handingOff && StreamSession.pending == null) StreamSession.queue = null
         root.removeCallbacks(refresh)
         surface?.let {
             surface = null
