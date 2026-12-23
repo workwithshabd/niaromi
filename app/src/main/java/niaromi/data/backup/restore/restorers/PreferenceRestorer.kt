@@ -50,6 +50,28 @@ class PreferenceRestorer(
         }
     }
 
+    fun restoreWatchData(preferences: List<BackupSourcePreferences>) {
+        preferences.forEach { entry ->
+            if (entry.sourceKey !in WATCH_PREF_NAMES) return@forEach
+            val target = context.getSharedPreferences(entry.sourceKey, Context.MODE_PRIVATE).edit()
+            entry.prefs.forEach { (key, value) ->
+                when (value) {
+                    is IntPreferenceValue -> target.putInt(key, value.value)
+                    is LongPreferenceValue -> target.putLong(key, value.value)
+                    is FloatPreferenceValue -> target.putFloat(key, value.value)
+                    is StringPreferenceValue -> target.putString(key, value.value)
+                    is BooleanPreferenceValue -> target.putBoolean(key, value.value)
+                    is StringSetPreferenceValue -> target.putStringSet(key, value.value)
+                }
+            }
+            target.apply()
+        }
+    }
+
+    companion object {
+        private val WATCH_PREF_NAMES = setOf("watch", "watch_library", "watch_later", "watch_info", "watch_episodes")
+    }
+
     private suspend fun restorePreferences(
         toRestore: List<BackupPreference>,
         preferenceStore: PreferenceStore,

@@ -146,6 +146,9 @@ class BackupRestorer(
             if (options.extensionStores) {
                 restoreExtensionStores(backup.backupExtensionStores)
             }
+            if ((options.libraryEntries || options.appSettings) && backup.backupWatchData.isNotEmpty()) {
+                preferenceRestorer.restoreWatchData(backup.backupWatchData)
+            }
 
             // TODO: optionally trigger online library + tracker update
         }

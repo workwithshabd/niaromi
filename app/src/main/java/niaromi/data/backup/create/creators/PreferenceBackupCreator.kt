@@ -1,5 +1,6 @@
 package niaromi.data.backup.create.creators
 
+import android.content.Context
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.preferenceKey
@@ -18,6 +19,7 @@ import niaromi.domain.source.service.SourceManager
 
 @Inject
 class PreferenceBackupCreator(
+    private val context: Context,
     private val sourceManager: SourceManager,
     private val preferenceStore: PreferenceStore,
 ) {
@@ -38,6 +40,18 @@ class PreferenceBackupCreator(
                 )
             }
             .filter { it.prefs.isNotEmpty() }
+    }
+
+    fun createWatchData(): List<BackupSourcePreferences> {
+        return WATCH_PREF_NAMES.mapNotNull { name ->
+            val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+                .toBackupPreferences()
+            if (prefs.isNotEmpty()) BackupSourcePreferences(name, prefs) else null
+        }
+    }
+
+    companion object {
+        val WATCH_PREF_NAMES = listOf("watch", "watch_library", "watch_later", "watch_info", "watch_episodes")
     }
 
     @Suppress("UNCHECKED_CAST")

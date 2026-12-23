@@ -108,6 +108,7 @@ class BackupCreator(
                             backupPreferences = backupAppPreferences(options),
                             backupExtensionStores = backupExtensionStores(options),
                             backupSourcePreferences = backupSourcePreferences(options),
+                            backupWatchData = backupWatchData(options),
                         ),
                     )
                     if (writer.isEmpty) {
@@ -163,6 +164,12 @@ class BackupCreator(
         if (!options.sourceSettings) return emptyList()
 
         return preferenceBackupCreator.createSource(includePrivatePreferences = options.privateSettings)
+    }
+
+    private fun backupWatchData(options: BackupOptions): List<BackupSourcePreferences> {
+        if (!options.readEntries && !options.libraryEntries && !options.appSettings) return emptyList()
+
+        return preferenceBackupCreator.createWatchData()
     }
 
     companion object {
