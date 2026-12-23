@@ -141,6 +141,7 @@ fun WatchTab(onExplore: (String?) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var reverse by rememberSaveable { mutableStateOf(false) }
     var link by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistDialog by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) player.launch(videoIntent(context, uri))
     }
@@ -173,15 +174,13 @@ fun WatchTab(onExplore: (String?) -> Unit) {
             val laterKeys = later.map { it.key }.toSet()
             add(HomeShelf(1L, "Watchlist", matches.filter { it.key in laterKeys }))
             add(HomeShelf(2L, "Library", matches.filter { it.key in savedKeys }))
-            val groups = saved.flatMap { library.collections(it) }.distinct().sorted()
+            val groups = library.playlists(titles)
             groups.forEachIndexed { index, name ->
                 add(
                     HomeShelf(
                         index + 3L,
                         name,
-                        matches.filter {
-                            it.key in savedKeys && name in library.collections(it)
-                        },
+                        matches.filter { name in library.collections(it) },
                     ),
                 )
             }
@@ -286,6 +285,10 @@ fun WatchTab(onExplore: (String?) -> Unit) {
                                 menu = false
                                 reverse = !reverse
                             })
+                            DropdownMenuItem(text = { Text("Custom playlist") }, onClick = {
+                                menu = false
+                                playlistDialog = true
+                            })
                             DropdownMenuItem(text = { Text("Episode updates") }, onClick = {
                                 menu = false
                                 scheduleMenu = true
@@ -321,6 +324,100 @@ fun WatchTab(onExplore: (String?) -> Unit) {
                 )
             }
         }
+    }
+    if (playlistDialog) {
+        var name by remember { mutableStateOf("") }
+        val existing = remember(revision, titles) { library.playlists(titles) }
+        var picked by remember { mutableStateOf(emptySet<String>()) }
+        AlertDialog(
+            onDismissRequest = { playlistDialog = false },
+            title = { Text("Custom playlist") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { next ->
+                            name = next
+                            picked = titles.filter { next.trim() in library.collections(it) }
+                                .map { it.key }
+                                .toSet()
+                        },
+                        label = { Text("Playlist name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (existing.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(existing, key = { it }) { item ->
+                                TextButton(onClick = {
+                                    name = item
+                                    picked = titles.filter { item in library.collections(it) }
+                                        .map { it.key }
+                                        .toSet()
+                                }) {
+                                    Text(item)
+                                }
+                            }
+                        }
+                    }
+                    if (titles.isNotEmpty()) {
+                        LazyColumn(modifier = Modifier.height(220.dp)) {
+                            items(titles, key = { it.key }) { title ->
+                                val checked = title.key in picked
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            picked = if (checked) picked - title.key else picked + title.key
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    androidx.compose.material3.Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = {
+                                            picked = if (it) picked + title.key else picked - title.key
+                                        },
+                                    )
+                                    Text(
+                                        title.anime.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Add titles to Watch to include them in a playlist.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                if (name.trim() in existing) {
+                    TextButton(onClick = {
+                        library.deletePlaylist(name.trim(), titles)
+                        revision++
+                        playlistDialog = false
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                } else {
+                    TextButton(onClick = { playlistDialog = false }) { Text("Cancel") }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        library.savePlaylist(name, picked, titles)
+                        revision++
+                        playlistDialog = false
+                    },
+                ) { Text("Save") }
+            },
+        )
     }
     if (scheduleMenu) {
         AlertDialog(

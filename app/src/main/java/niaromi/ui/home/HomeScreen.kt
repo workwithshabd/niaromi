@@ -200,7 +200,7 @@ fun HomeScreen() {
                     currentRoute = tabNavigator.current as? TopLevelRoute ?: TopLevelRoute.Library,
                     onSelectRoute = { route ->
                         tabNavigator.replaceAll(route)
-                        if (route != TopLevelRoute.Explore) {
+                        if (route != TopLevelRoute.Explore && route != TopLevelRoute.Watch) {
                             resultEventBus.sendResult(route.reselectEventKey, Unit)
                         }
                     },
