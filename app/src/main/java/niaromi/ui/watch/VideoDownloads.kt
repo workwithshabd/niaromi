@@ -1107,18 +1107,32 @@ class VideoDownloadWorker(
                 "durationMs=$durationMs"
         }
 
+        val isLoopback = baseUrl.host == "127.0.0.1" || baseUrl.host.equals("localhost", ignoreCase = true)
+        val resumeKey = if (isLoopback) {
+            "local:${videoTrack.segmentCount}:${audioTrack?.segmentCount ?: 0}:$durationMs"
+        } else {
+            manifestUrlRaw
+        }
         val sourceMarker = File(dir, "source.url")
-        if (!sourceMarker.isFile || sourceMarker.readText() != manifestUrlRaw) {
+        val existingMarker = sourceMarker.takeIf { it.isFile }?.readText()
+        // Loopback proxy ports and UUIDs change on retry, so match the manifest shape instead.
+        val matchesExisting = existingMarker == resumeKey ||
+            (
+                isLoopback &&
+                    existingMarker != null &&
+                    (existingMarker.startsWith("http://127.0.0.1:") || existingMarker.startsWith("http://localhost:"))
+                )
+        if (!matchesExisting) {
             dir.deleteRecursively()
             dir.mkdirs()
-            sourceMarker.writeText(manifestUrlRaw)
         }
+        sourceMarker.writeText(resumeKey)
         val totalBytes = AtomicLong(0L)
         val doneSegments = AtomicInteger(0)
 
         suspend fun downloadSegmentToFile(targetUrl: String, outFile: File) {
             var lastError: Exception? = null
-            repeat(5) { attempt ->
+            repeat(6) { attempt ->
                 currentCoroutineContext().ensureActive()
                 var fileBytes = 0L
                 try {
@@ -1154,7 +1168,7 @@ class VideoDownloadWorker(
                     totalBytes.addAndGet(-fileBytes)
                     lastError = e
                     outFile.delete()
-                    if (attempt < 4) kotlinx.coroutines.delay(minOf(500L * (1 shl attempt), 5_000L))
+                    if (attempt < 5) kotlinx.coroutines.delay(minOf(500L * (1 shl attempt), 8_000L))
                 }
             }
             throw lastError ?: IllegalStateException("DASH segment download failed")
@@ -1249,7 +1263,7 @@ class VideoDownloadWorker(
         suspend fun fetchBinary(url: String, out: File, onBytes: (suspend (Long) -> Unit)? = null) {
             if (out.isFile && out.length() > 0L) return
             var lastError: Exception? = null
-            repeat(5) { attempt ->
+            repeat(6) { attempt ->
                 currentCoroutineContext().ensureActive()
                 var fileBytes = 0L
                 try {
@@ -1277,7 +1291,7 @@ class VideoDownloadWorker(
                     totalBytes.addAndGet(-fileBytes)
                     lastError = e
                     out.delete()
-                    if (attempt < 4) kotlinx.coroutines.delay(minOf(500L * (1 shl attempt), 5_000L))
+                    if (attempt < 5) kotlinx.coroutines.delay(minOf(500L * (1 shl attempt), 8_000L))
                 }
             }
             throw lastError ?: IllegalStateException("Segment download failed")
