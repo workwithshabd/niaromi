@@ -15,6 +15,10 @@ internal data class WatchedVideo(
     val quality: String? = null,
 )
 
+internal fun extensionLabel(pkg: String): String =
+    AnimeExtensions.snapshot?.find { it.pkg == pkg }?.name
+        ?: pkg.substringAfterLast('.').replaceFirstChar { it.titlecase() }
+
 internal class WatchHistory(context: Context) {
     private val preferences = context.getSharedPreferences("watch", Context.MODE_PRIVATE)
     private val resolver = context.contentResolver

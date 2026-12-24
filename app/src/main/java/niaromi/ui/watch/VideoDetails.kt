@@ -335,8 +335,15 @@ internal fun VideoDetails(
                 contentPadding = PaddingValues(bottom = 28.dp),
             ) {
                 item {
+                    val studio = details.author?.ifBlank { null } ?: details.artist?.ifBlank { null }
+                    val sourceLabel = if (!saved && !later) {
+                        source?.name?.ifBlank { null } ?: extensionLabel(title.pkg)
+                    } else {
+                        null
+                    }
+                    val subtitle = listOfNotNull(studio, sourceLabel).distinct().joinToString(" · ")
                     EditorialDetailHero(
-                        title = name, author = details.author?.ifBlank { null } ?: details.artist.orEmpty(),
+                        title = name, author = subtitle,
                         favorite = saved, hasReadAny = watched.isNotEmpty() || last != null,
                         onReadButtonClick = {
                             val continuation = last?.takeIf { history.position(id(it)) > 0 }

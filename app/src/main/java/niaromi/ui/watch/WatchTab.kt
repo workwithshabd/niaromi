@@ -295,17 +295,39 @@ fun WatchTab(onExplore: (String?) -> Unit) {
                                 link = ""
                             })
                             recent?.let { video ->
-                                DropdownMenuItem(text = { Text("Continue watching") }, onClick = {
-                                    menu = false
-                                    val title = video.series?.let(::decodeTitle)
-                                    if (title ==
-                                        null
-                                    ) {
-                                        player.launch(videoIntent(context, video.uri))
-                                    } else {
-                                        open(title, true)
-                                    }
-                                })
+                                val historyTitle = video.series?.let(::decodeTitle)
+                                val inLibrary = historyTitle != null && titles.any { it.key == historyTitle.key }
+                                val subtitle = when {
+                                    historyTitle != null && !inLibrary ->
+                                        "${historyTitle.anime.title} · ${extensionLabel(historyTitle.pkg)}"
+                                    historyTitle != null -> historyTitle.anime.title
+                                    video.title.isNotBlank() -> video.title
+                                    else -> null
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text("Continue watching")
+                                            subtitle?.let {
+                                                Text(
+                                                    it,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        menu = false
+                                        if (historyTitle == null) {
+                                            player.launch(videoIntent(context, video.uri))
+                                        } else {
+                                            open(historyTitle, true)
+                                        }
+                                    },
+                                )
                                 DropdownMenuItem(text = { Text("Remove from history") }, onClick = {
                                     menu = false
                                     history.clear()
