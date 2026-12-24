@@ -117,6 +117,7 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
 
     var catalogs by mutableStateOf(emptyList<VideoCatalog>())
         private set
+    private val pluginSources = mutableMapOf<String, List<AnimeSource>>()
     private var loadedSources: List<LoadedSource>? = null
     private var feed = emptyList<VideoCatalog>()
     private var search = emptyList<VideoCatalog>()
@@ -131,14 +132,17 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
         val preferred = preferences.preferredExtensions.get()
         val languages = preferences.enabledLanguages.get()
         val disabled = preferences.disabledSources.get()
-        val key = listOf(preferred, languages, disabled, AnimeExtensions.generation)
-        if (key != settings) {
+        val generation = AnimeExtensions.generation
+        val key = listOf(preferred, languages, disabled, generation)
+        val settingsChanged = key != settings
+        if (settingsChanged) {
+            val generationChanged = settings?.getOrNull(3) != generation
             settings = key
             feedJob?.cancel()
             searchJob?.cancel()
+            if (generationChanged) pluginSources.clear()
             loadedSources = null
-            feed = emptyList()
-            search = emptyList()
+            // Keep existing catalogs visible until replacement sources finish loading so the filter never vanishes.
             lastQuery = null
         }
         val sameSearch = query == lastQuery
@@ -146,14 +150,18 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
 
         val cached = loadedSources
         if (query.isNotEmpty() && !sameSearch) {
-            // Keep video catalogs populated from cache so the filter toggle never disappears during search.
-            search = cached?.map { VideoCatalog(it.pkg, it.source, query, it.preferred) }.orEmpty()
+            if (cached != null) {
+                search = cached.map { VideoCatalog(it.pkg, it.source, query, it.preferred) }
+            }
         } else if (query.isEmpty() && feed.isEmpty() && cached != null) {
             feed = cached.map { VideoCatalog(it.pkg, it.source, "", it.preferred) }
         }
-        catalogs = if (query.isEmpty()) feed else search
+        val nextCatalogs = if (query.isEmpty()) feed else search
+        if (nextCatalogs.isNotEmpty() || (!settingsChanged && cached != null)) {
+            catalogs = nextCatalogs
+        }
 
-        if (!force && (
+        if (!force && !settingsChanged && (
                 (sameSearch && catalogs.isNotEmpty()) ||
                     (sameSearch && searchJob?.isActive == true && query.isNotEmpty()) ||
                     (query.isEmpty() && feedJob?.isActive == true)
@@ -163,13 +171,14 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
         }
         if (query.isEmpty()) feedJob?.cancel() else searchJob?.cancel()
         val job = scope.launch {
-            if (query.isNotEmpty() && !immediate) delay(350)
+            if (query.isNotEmpty() && !immediate && !settingsChanged) delay(350)
             val resolved = loadedSources ?: withContext(Dispatchers.IO) {
                 service.installed().filter(service::trusted).sortedByDescending {
                     it.pkg in preferred
                 }.flatMap { plugin ->
                     try {
-                        service.sources(plugin).filter {
+                        val all = pluginSources.getOrPut(plugin.pkg) { service.sources(plugin) }
+                        all.filter {
                             (it.lang == "all" || it.lang in languages) && it.id.toString() !in disabled
                         }.map { LoadedSource(plugin.pkg, it, plugin.pkg in preferred) }
                     } catch (e: Exception) {
@@ -183,7 +192,9 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
                 }
             }.also { loadedSources = it }
 
-            val sources = if (!force && query.isNotEmpty() && search.isNotEmpty() && lastQuery == query) {
+            val reuseSearch = !force && !settingsChanged && query.isNotEmpty() && search.isNotEmpty() &&
+                lastQuery == query
+            val sources = if (reuseSearch) {
                 search
             } else {
                 resolved.map { VideoCatalog(it.pkg, it.source, query, it.preferred) }

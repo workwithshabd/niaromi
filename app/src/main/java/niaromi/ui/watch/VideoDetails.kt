@@ -397,13 +397,16 @@ internal fun VideoDetails(
                                     )
                                 }
                             } else {
+                                val multiSource = relatedSeasons.map { it.pkg }.distinct().size > 1
                                 items(relatedSeasons.size) { index ->
                                     val entry = relatedSeasons[index]
                                     val selected = entry.key == title.key
+                                    val base = seasonLabel(entry.anime.title, index)
+                                    val chipText = if (multiSource) "$base · ${extensionLabel(entry.pkg)}" else base
                                     FilterChip(
                                         selected = selected,
                                         onClick = { if (!selected) onSelect(entry) },
-                                        label = { Text(seasonLabel(entry.anime.title, index)) },
+                                        label = { Text(chipText) },
                                     )
                                 }
                             }

@@ -134,6 +134,7 @@ internal fun ExploreScreen(
         androidx.compose.foundation.lazy.rememberLazyListState(),
     onLoadMore: () -> Unit = {},
     videos: List<VideoCatalog>,
+    showWatchFilter: Boolean = videos.isNotEmpty(),
     onVideoClick: (AnimeTitle) -> Unit,
 ) {
     val shouldLoadMore by remember(listState) {
@@ -170,7 +171,7 @@ internal fun ExploreScreen(
     }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = videos.find { it.id == filter }
-    val videoOnly = selected != null || (filter == "video" && videos.isNotEmpty())
+    val videoOnly = selected != null || filter == "video" || (filter != null && videos.isEmpty())
     val scope = rememberCoroutineScope()
     val manga = if (videoOnly) {
         emptyList()
@@ -256,7 +257,7 @@ internal fun ExploreScreen(
                     modifier = Modifier.fillMaxSize().searchBackdrop(scrolled),
                     contentPadding = PaddingValues(top = SearchHeaderHeight, bottom = 100.dp),
                 ) {
-                    if (videos.isNotEmpty() || filter != null) {
+                    if (showWatchFilter || videos.isNotEmpty() || filter != null) {
                         item(key = "filter") {
                             CatalogFilter(videos, filter) {
                                 filter = it

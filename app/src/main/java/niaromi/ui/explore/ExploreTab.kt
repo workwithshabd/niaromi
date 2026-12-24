@@ -62,8 +62,10 @@ fun ExploreTab(videoQuery: String?, consumed: () -> Unit) {
             if (searchState.resultsQuery == query) return@LaunchedEffect
             searchListState.scrollToItem(0)
             delay(350)
+            search(query)
+        } else if (!searchState.resultsQuery.isNullOrEmpty()) {
+            search("")
         }
-        search(query)
     }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -94,6 +96,7 @@ fun ExploreTab(videoQuery: String?, consumed: () -> Unit) {
     }
     ExploreScreen(
         videos = if (showWatch) videos.catalogs else emptyList(),
+        showWatchFilter = showWatch,
         onVideoClick = { if (showWatch) selected = it },
         state = state,
         listState = listState,
