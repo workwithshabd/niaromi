@@ -2,121 +2,119 @@
 
 # Niaromi
 
-**An Android reader and media client for manga, manhwa, comics, EPUB books, and compatible video playback.**
+**A free Android app for reading manga, comics, and eBooks — and watching videos you add yourself.**
 
 [![Official Website](https://img.shields.io/badge/Website-niaromi-523E7A?style=for-the-badge)](https://workwithshabd.github.io/niaromi/)
 [![Download the latest APK](https://img.shields.io/badge/Download-Latest%20APK-725AC1?style=for-the-badge)](https://github.com/workwithshabd/niaromi/releases/latest)
-[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-27845B?style=for-the-badge)](#get-niaromi)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-27845B?style=for-the-badge)](#how-to-install-niaromi)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-266DB2?style=for-the-badge)](LICENSE)
 
-[Official website](https://workwithshabd.github.io/niaromi/) · [Get Niaromi](#get-niaromi) · [Features](#features) · [Content notice](#content-and-anti-piracy-notice) · [Report a problem](#report-a-problem)
+[Official website](https://workwithshabd.github.io/niaromi/) · [How to install](#how-to-install-niaromi) · [What it can do](#what-you-can-do) · [Content notice](#important-notice) · [Get help](#report-a-problem)
 
 </div>
 
-## A different approach to Mihon
+## What is Niaromi?
 
-Niaromi is a variant of [Mihon](https://github.com/mihonapp/mihon) with a library-first approach. **Read** puts new chapters alongside your genres and custom collections, **Watch** brings episodic playback powered by MPV once you import compatible video sources or extensions, and **Explore** unifies search and discovery across installed sources using Android’s Material 3 design. Niaromi also supports importing local EPUB books alongside your manga and comics.
+Niaromi is built on top of [Mihon](https://github.com/mihonapp/mihon), redesigned so your library is always front and center:
 
-## Features
+- **Read** keeps your manga, comics, and eBooks (EPUB files) neatly organized with new chapters right at the top.
+- **Watch** lets you track and watch anime, movies, or shows once you add your own video sources or extensions *(available in **Beta** while we finish polishing it)*.
+- **Explore** lets you search across all your added sources in one place.
 
-| Area | What you can do |
+Niaromi starts empty — it does not come with any books, manga, anime, or movies built in.
+
+## What you can do
+
+| Section | In simple words |
 | --- | --- |
-| **Read and collections** | Browse recent chapters from **Read**, sort titles by last read, and organize your library with genres and custom collections. In **View all**, choose compact, comfortable, or cover-only grids and set the number of titles per row. |
-| **Watch and MPV playback** | Organize series and films into watchlists, track episode progress locally, and play compatible anime, movies, or other video media through the built-in MPV player after adding or importing your chosen video extensions or sources. |
-| **Explore and extensions** | Discover titles based on your reading history, search across both manga and video extensions in one place, and prioritize the sources you prefer. Pull down to refresh the feed. |
-| **Reading** | Resume from your reading progress, browse chapters in latest-first order, download chapters for offline reading, and import local EPUB books. |
-| **Appearance** | Choose Light, Dark, or System mode and set an accent. Pure black dark mode is an optional setting. |
-| **Backups** | Create and restore local backups or use optional Google Drive backups. |
-| **Privacy** | Current releases ship without Firebase Analytics or Crashlytics. You can review and share a crash log manually. |
+| **Read** | See newly released chapters at a glance, sort your titles by what you read recently, create custom lists, and change how your covers look (small, medium, or cover-only). |
+| **Watch** | Save shows and movies into your library or watchlist, keep track of where you left off, and watch offline when you download an episode. |
+| **Explore** | Search both reading and video sources at the same time, pick your favorite sources to show first, and pull down to refresh. |
+| **Offline reading & watching** | Download chapters and episodes to enjoy later without internet, with a live progress bar and download speed. |
+| **Look & feel** | Pick Light, Dark, or Match Phone theme, choose an accent color, and turn on pure black mode if you prefer. |
+| **Backups** | Save a backup on your phone or optionally back up to Google Drive so you never lose your progress. |
+| **Privacy** | Niaromi does not track you or include analytics. If the app crashes, you decide whether to share the error report. |
 
-## Get Niaromi
+## Which version should I pick?
 
-Niaromi requires **Android 8.0 or later**. It ships in two side-by-side release channels:
+Niaromi works on **Android 8.0 or newer**. You can install both versions side by side:
 
-- **Stable (`app.niaromi`):** recommended for everyday reading; **Watch** is hidden by default behind a Settings toggle while streaming and downloads are stabilized.
-- **Beta (`app.niaromi.beta`):** GitHub pre-releases with **Watch** enabled and mandatory Google Sign-In for testing new features before they land in Stable.
+- **Stable (recommended for most people):** Best for everyday reading. The **Watch** tab is hidden by default behind a Settings switch while video features are still being improved.
+- **Beta (for testers):** Lets you try the latest **Watch** streaming and download features early. Requires signing in with Google.
 
-### 1. Install and set up the app
+## How to install Niaromi
 
-1. Open the [latest GitHub release](https://github.com/workwithshabd/niaromi/releases/latest) (or visit the [official website](https://workwithshabd.github.io/niaromi/)).
-2. Download **Universal** if you’re unsure which build to choose. Use **ARM 64-bit** or **ARM 32-bit** if you know your device’s architecture.
-3. Open the downloaded `.apk`, allow **Install unknown apps** if prompted by Android, and complete installation.
-4. Launch Niaromi and finish the onboarding steps (grant storage/notification permissions when prompted, or optionally restore an existing backup). Niaromi sets up a default storage folder automatically, which you can adjust later in **Settings → Data and storage**.
+### Step 1: Download and install the app
 
-### 2. Add an extension store
+1. Open the [latest release on GitHub](https://github.com/workwithshabd/niaromi/releases/latest) (or visit the [official website](https://workwithshabd.github.io/niaromi/)).
+2. Download the **Universal** file if you're not sure which one fits your phone.
+3. Tap the downloaded file on your phone. If Android asks, allow **Install unknown apps**, then finish installing.
+4. Open Niaromi and follow the quick setup steps. It automatically creates a folder for your files (you can change it anytime in **Settings → Data and storage**).
 
-Niaromi ships empty without bundled content catalogs. To browse remote sources, add a compatible third-party extension store:
+### Step 2: Add an extension store
 
-1. Open the **Settings** tab in Niaromi.
-2. Go to **Browse → Extension stores**.
-3. Tap **Add** (`+`), paste a repository index URL, and tap **Add**:
-   - **Watch (anime, movies, series):** `https://raw.githubusercontent.com/yuzono/anime-repo/repo/index.min.json` *(Yūzōnō / `mojuru/anime-repo`)*
-   - **Read (manga, manhwa, comics):** `https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json` *(Keiyoushi)*
-4. Pull down or tap refresh (`↻`) if you want to reload the catalog.
+Because Niaromi starts empty, you need to add a list of extensions (called an **extension store**) before you can search online sources:
 
-*(These repositories are maintained by independent third parties and are not hosted or controlled by Niaromi. To build and host your own direct-stream Watch extension store, see [niaromi-extension-template](https://github.com/workwithshabd/niaromi-extension-template).)*
+1. Open **Settings** in Niaromi.
+2. Tap **Browse → Extension stores**.
+3. Tap **Add (`+`)**, paste one of the links below, and tap **Add**:
+   - **For Watch (anime, movies, shows):**
+     `https://raw.githubusercontent.com/yuzono/anime-repo/repo/index.min.json`
+   - **For Read (manga, comics):**
+     `https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json`
+4. Pull down to refresh the list.
 
-### 3. Install and trust extensions
+*(These extension stores are run by independent third parties, not by Niaromi. If you want to make your own store for videos you own, check out [niaromi-extension-template](https://github.com/workwithshabd/niaromi-extension-template).)*
 
-1. Open **Settings → Extensions** (or **Settings → Browse → Extensions**).
-2. Search for the extension you want (for Watch, see the tested list below).
-3. Tap **Install** and approve Android’s install prompt.
-4. On first use, review the **Trust** prompt and tap **Trust and open** to enable the extension.
-5. Open **Explore** to search across installed sources, or use the top-right source filter (`All titles ▾` → `All video` or a specific extension) to browse one source at a time.
+### Step 3: Install extensions
 
-### 4. Recommended Watch extensions (tested on Android 10, `armeabi-v7a`)
+1. Go to **Settings → Extensions** (or **Settings → Browse → Extensions**).
+2. Search for the extension you want.
+3. Tap **Install** and confirm on your phone.
+4. The first time you open it, tap **Trust and open** to turn it on.
+5. Open **Explore** to search everything at once — or tap **All titles ▾** at the top right to pick just videos or one specific source.
 
-The table below reflects live testing of Watch extensions on a Redmi 9A (`M2006C3LI`, Android 10, 32-bit `armeabi-v7a`). External sources change frequently, so availability may vary by network or region.
+### Step 4: Which Watch extensions worked in our tests?
 
-| Extension | Category | Feed | Details / Episodes | Playback | Offline download | Notes |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Anichi** | Anime | ✅ (30) | ✅ (13 / 1180 eps tested) | ✅ `1080p Auto` (`Solo Leveling S2 E13`) + `1080p` offline | ✅ Complete (`One Piece · E1180`: `424 MB` `.mkv` + subs) | Primary anime source; `extensions-lib 16` helpers + IPv4-first DNS verified |
-| **KissKH** | K-Drama / Drama | ✅ | ✅ (10 eps tested) | ✅ Tested | ✅ Complete (`Merry Berry Love · E7`: `320.7 MB` `.mkv` + 6 subs) | `#EXT-X-BYTERANGE` deduplication + atomic `.tmp` writes verified |
-| **Cinejoy** | Movies & TV | ✅ (20) | ✅ (26 eps / 1 ep tested) | ⚠️ `Auto · 1080p` loads (`7.2 Mbps` DASH + subs); buffers on slow Wi-Fi / low-RAM | ⚠️ Verified to `38%` (`2.3 GB` / `810/2118` video segs) with loopback resume | Cancelled at `38%` to save storage; upstream hosts occasionally return `HTTP 500` |
-| **Moviewala** | Movies & TV | ✅ (50) | ⚠️ Mixed (1 ep on earlier sample; `The Avengers` returned 0 eps) | Untested | Untested | Largest movie feed tested |
-| **Vegamovies** | Movies & TV | ✅ (25) | ✅ (1 ep tested) | Untested | ⚠️ Sampled movie (`The Cat in the Hat`) returned `No playable video` | Feed and details load |
-| **ZinkMovies** | Movies & TV | ✅ (24) | ✅ (1 ep tested) | ⚠️ Failed on sampled title | Untested | Feed and details load |
-| **NetMovie** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
-| **UniqueStream** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
-| **Vidbox** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
-| **Watchroo** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
-| **WcoTv** | Cartoons / Anime | ✅ (16) | Untested | Untested | Untested | Feed loaded cleanly |
+Tested on a budget phone (**Redmi 9A, Android 10**). Websites change often, so some sources may work better or worse depending on your Wi-Fi or mobile network.
 
-**Additional library titles tested directly (Beta `v0.21.32-beta.2`):**
-- **One Piece · Episode 1180** (Anichi, HLS `.m3u8` + subtitle track): **Completed full download (`424 MB` valid Matroska `.mkv`, green checkmark, temp files cleaned up), hardware-decoded `1080p` offline playback with cue-based seeking (`11:24 / 23:35`), and saved watch progress (`11:41`).**
-- **Merry Berry Love (2026) · Episode 7** (KissKH, `#EXT-X-BYTERANGE` HLS `.m3u8` + 6 subtitle tracks): **Completed full single-file deduplicated download (`320.7 MB` `.mkv` in ~15s remux, live `Downloading 12% · 2.2 MB/s` progress, atomic `.tmp` verification, green checkmark).**
-- **Solo Leveling Season 2 · Episode 13** (Anichi): **Streamed smoothly in `1080p Auto` and grouped cleanly under `Solo Leveling` / `Season 2`.**
-- **Black Clover** (Cinejoy, `FetchType.Seasons`, 170 eps): **Cached details, `Season 1` / `Season 2` toggle chips, and cross-source library grouping verified. `E26` is unreleased (`27/03/27`) and returned `No playable video returned by this source`.**
-- **Avengers: Age of Ultron** (Cinejoy movie, local `.mpd` DASH proxy): **Resolved and rendered `Auto · 1080p` (`7216 kbps` H.264 + `en` WebVTT subtitles) without `ENETUNREACH` (buffers on slow Wi-Fi / low-RAM). DASH download resumed seamlessly across a proxy port/UUID change from `414` (`1.2 GB`) to `810/2118` video segments (`38.2%`, `2.3 GB`), then was cancelled to free phone storage.**
+| Extension | What it has | Browsing | Watching | Downloading | Notes |
+| --- | --- | --- | --- | --- | --- |
+| **Anichi** | Anime | ✅ Works | ✅ Smooth (1080p) | ✅ Completed (`One Piece E1180`, 424 MB) | Best anime option we tested; offline playback and seeking worked smoothly |
+| **KissKH** | K-Drama / Drama | ✅ Works | ✅ Works | ✅ Completed (`Merry Berry Love E7`, 321 MB) | Saved cleanly with subtitles |
+| **Cinejoy** | Movies & TV | ✅ Works | ⚠️ Loads 1080p, may buffer on slow internet | ⚠️ Partially works (some movie servers drop out) | Large 1080p movies can be 6 GB+ |
+| **Moviewala** | Movies & TV | ✅ Works | Not tested yet | Not tested yet | Showed the most movie listings |
+| **Vegamovies** | Movies & TV | ✅ Works | Not tested yet | ⚠️ Failed on the movie we tried | Listings and details loaded |
+| **ZinkMovies** | Movies & TV | ✅ Works | ⚠️ Failed on the title we tried | Not tested yet | Listings and details loaded |
+| **NetMovie, UniqueStream, Vidbox, Watchroo, WcoTv** | Movies, TV & Cartoons | ✅ Lists load | Not tested yet | Not tested yet | Ready to explore |
 
-**Watch extensions that need extra setup or failed during testing:**
-- **Debrid Index** / **Kartoons**: require configuring a user token inside extension settings first.
-- **NetMirror** (*Netflix, Prime Video, Hotstar, Disney, Marvel, Star Wars, Pixar*): requires opening the source in WebView and completing its verification check on the home page first.
-- **WCOStream**: returned `HTTP 403` during feed fetch.
-- **UHD Movies** / **Movies Mod**: timed out after 20 seconds during feed fetch.
+**Sources that need extra setup or didn't load:**
+- **Debrid Index / Kartoons:** Need your own account token inside the extension's settings before they work.
+- **NetMirror:** Needs you to open it in the built-in browser once and finish its check first.
+- **WCOStream / UHD Movies / Movies Mod:** Blocked or timed out during our test.
 
-### 5. Watch tips
+### Helpful Watch tips
 
-- **Seasons:** Related seasons (even across different sources) combine into one card in **Watch** with season toggle chips inside the title screen. Adding any season to your library also adds matching seasons from the same source when available.
-- **In-player controls:** Use the **Episodes** icon in the top-right pill to switch episodes or seasons without leaving the player, pinch to zoom between **Fit** and **Fill**, and tap the **Rotate** icon to switch between landscape and portrait without changing your phone’s rotation lock.
-- **Offline downloads:** Tap the download icon on any episode row (or long-press → **Download offline**, or tap download in the player). All playable HTTP streams share one unified downloader (Direct `.mp4`/`.mkv`/`.webm`, multi-segment & `#EXT-X-BYTERANGE` HLS, DASH `SegmentTemplate`, and extensionless proxy endpoints) with **live download speed**, **bandwidth-weighted DASH progress**, **atomic `.tmp` resume**, **automatic host fallback**, and **6-attempt backoff retries**. Tap the inline progress bar to cancel; active, queued, and failed video downloads also appear alongside manga downloads in **Settings → Download queue**.
+- **Multiple seasons in one place:** If a show has Season 1 and Season 2 (even from two different extensions), Niaromi combines them into **one card** with easy season buttons inside the show page.
+- **Easy player controls:** Switch episodes or seasons right from the player, pinch the video to zoom between **Fit** and **Fill**, and rotate the video without unlocking your phone's screen rotation.
+- **Watch offline:** Tap the download arrow next to any episode (or inside the player). You'll see a progress bar and live download speed — tap the progress bar if you want to cancel. All your active video and reading downloads appear together in **Settings → Download queue**.
+- **See which source you used:** Tap **Info** inside any title (or open **Watch → menu → Continue watching**) to see which extension a title came from.
+- **Updates:** Open **Settings → Check for updates** inside Niaromi whenever a new version comes out.
 
-For future updates, open **Niaromi → Settings → Check for updates**. In-place upgrades require a build signed with the same certificate as your current installation.
+## Important notice
 
-## Content and anti-piracy notice
+Niaromi is **only a reading and video player app**. **We do not support piracy**, and **Niaromi does not store, host, share, or provide any manga, books, comics, anime, movies, or other media**.
 
-Niaromi is strictly a client-side reading and playback tool. **This project does not support piracy in any form**, and **the app does not store, host, mirror, index, or distribute any manga, comics, books, anime, movies, or other media content**.
-
-Niaromi ships without preloaded third-party media catalogs. Any reading material or video media—such as anime, films, or other series—can only be accessed after you import local files or add compatible third-party extensions or sources yourself. You are solely responsible for ensuring that you have the legal right and authorization to access any sources or media you import and use within the app.
+You only see content after you add your own files or install third-party extensions yourself. You are responsible for making sure you have permission to access whatever sources or files you use.
 
 ## Report a problem
 
-Open a [GitHub issue](https://github.com/workwithshabd/niaromi/issues) with your Niaromi version, phone model, Android version, and the steps that reproduce the problem. If the app crashes, use **Share crash log** on the crash screen. Review the log before posting it publicly.
+Found a bug? Open an [issue on GitHub](https://github.com/workwithshabd/niaromi/issues) and include your Niaromi version, phone model, Android version, and what happened. If the app crashes, you can tap **Share crash log** — just look it over before posting it publicly.
 
-You can also tag [@workwithshabd on X](https://x.com/workwithshabd) or mention **workwithshabd** on Discord.
+You can also reach out on [X (@workwithshabd)](https://x.com/workwithshabd) or Discord (**workwithshabd**).
 
 ## Credits and license
 
-Niaromi builds on the work of the [Mihon project](https://github.com/mihonapp/mihon) and its upstream contributors. Niaromi and Mihon are separate projects.
+Niaromi builds on the [Mihon project](https://github.com/mihonapp/mihon) and its contributors. Niaromi and Mihon are separate projects.
 
-Niaromi is distributed under the [Apache License 2.0](LICENSE). Upstream copyright and attribution notices apply to the files they accompany.
+Niaromi is shared under the [Apache License 2.0](LICENSE).
