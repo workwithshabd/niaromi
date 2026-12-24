@@ -51,7 +51,7 @@ Niaromi ships empty without bundled content catalogs. To browse remote sources, 
    - **Read (manga, manhwa, comics):** `https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json` *(Keiyoushi)*
 4. Pull down or tap refresh (`↻`) if you want to reload the catalog.
 
-*(These repositories are maintained by independent third parties and are not hosted or controlled by Niaromi.)*
+*(These repositories are maintained by independent third parties and are not hosted or controlled by Niaromi. To build and host your own direct-stream Watch extension store, see [niaromi-extension-template](https://github.com/workwithshabd/niaromi-extension-template).)*
 
 ### 3. Install and trust extensions
 
