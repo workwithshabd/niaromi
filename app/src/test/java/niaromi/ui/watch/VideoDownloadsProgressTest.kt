@@ -1,10 +1,52 @@
 package niaromi.ui.watch
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class VideoDownloadsProgressTest {
+    @Test
+    fun parseHlsPlaylistDeduplicatesByteRangeBackingFile() {
+        val m3u8 = """
+            #EXTM3U
+            #EXT-X-VERSION:4
+            #EXTINF:8.0,
+            #EXT-X-BYTERANGE:100@0
+            https://cdn.example/video.ts
+            #EXTINF:7.0,
+            #EXT-X-BYTERANGE:200@100
+            https://cdn.example/video.ts
+            #EXTINF:6.0,
+            #EXT-X-BYTERANGE:99999@300
+            https://cdn.example/video.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        val plan = parseHlsPlaylist(m3u8, "https://cdn.example/index.m3u8".toHttpUrl())
+        assertEquals(1, plan.uniqueSegmentCount)
+        assertEquals(listOf("https://cdn.example/video.ts" to "seg_00000.ts"), plan.tasks)
+        assertTrue(plan.isSingleBackingFile)
+    }
+
+    @Test
+    fun parseHlsPlaylistKeepsDistinctSegments() {
+        val m3u8 = """
+            #EXTM3U
+            #EXTINF:4.0,
+            seg0.ts
+            #EXTINF:4.0,
+            seg1.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        val plan = parseHlsPlaylist(m3u8, "https://cdn.example/sub/index.m3u8".toHttpUrl())
+        assertEquals(2, plan.uniqueSegmentCount)
+        assertFalse(plan.isSingleBackingFile)
+        assertEquals("https://cdn.example/sub/seg0.ts" to "seg_00000.ts", plan.tasks[0])
+        assertEquals("https://cdn.example/sub/seg1.ts" to "seg_00001.ts", plan.tasks[1])
+    }
+
     @Test
     fun dashProgressWeightsVideoByBandwidth() {
         val pct = dashProgressPercent(

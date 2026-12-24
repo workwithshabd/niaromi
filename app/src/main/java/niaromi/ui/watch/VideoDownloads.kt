@@ -82,6 +82,65 @@ data class VideoDownloadRecord(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+internal data class HlsPlaylistPlan(
+    val tasks: List<Pair<String, String>>,
+    val uniqueSegmentCount: Int,
+    val rewrittenPlaylist: String,
+    val isSingleBackingFile: Boolean,
+)
+
+// Deduplicate segment URLs so #EXT-X-BYTERANGE playlists download each backing file once instead of per range.
+internal fun parseHlsPlaylist(text: String, baseUrl: HttpUrl): HlsPlaylistPlan {
+    val lines = text.lines()
+    val uriAttr = Regex("""URI="([^"]+)"""")
+    val tasks = mutableListOf<Pair<String, String>>()
+    val keyFiles = mutableMapOf<String, String>()
+    val mapFiles = mutableMapOf<String, String>()
+    val segmentFiles = mutableMapOf<String, String>()
+    var hasByteRange = false
+    val rewritten = StringBuilder(text.length + 1024)
+
+    for (raw in lines) {
+        val line = raw.trim()
+        when {
+            line.startsWith("#EXT-X-BYTERANGE:") -> {
+                hasByteRange = true
+                rewritten.append(raw).append('\n')
+            }
+            line.startsWith("#EXT-X-KEY:") && uriAttr.containsMatchIn(line) -> {
+                val match = uriAttr.find(line)!!
+                val resolved = (baseUrl.resolve(match.groupValues[1]) ?: error("Invalid key URI")).toString()
+                val fileName = keyFiles.getOrPut(resolved) {
+                    "key_${keyFiles.size}.key".also { tasks.add(resolved to it) }
+                }
+                rewritten.append(line.replace(match.value, "URI=\"$fileName\"")).append('\n')
+            }
+            line.startsWith("#EXT-X-MAP:") && uriAttr.containsMatchIn(line) -> {
+                val match = uriAttr.find(line)!!
+                val resolved = (baseUrl.resolve(match.groupValues[1]) ?: error("Invalid init segment URI")).toString()
+                val fileName = mapFiles.getOrPut(resolved) {
+                    "init_${mapFiles.size}.mp4".also { tasks.add(resolved to it) }
+                }
+                rewritten.append(line.replace(match.value, "URI=\"$fileName\"")).append('\n')
+            }
+            line.isNotEmpty() && !line.startsWith("#") -> {
+                val resolved = (baseUrl.resolve(line) ?: error("Invalid segment URI")).toString()
+                val fileName = segmentFiles.getOrPut(resolved) {
+                    "seg_${segmentFiles.size.toString().padStart(5, '0')}.ts".also { tasks.add(resolved to it) }
+                }
+                rewritten.append(fileName).append('\n')
+            }
+            else -> rewritten.append(raw).append('\n')
+        }
+    }
+    return HlsPlaylistPlan(
+        tasks = tasks,
+        uniqueSegmentCount = segmentFiles.size,
+        rewrittenPlaylist = rewritten.toString(),
+        isSingleBackingFile = hasByteRange && keyFiles.isEmpty() && mapFiles.isEmpty() && segmentFiles.size == 1,
+    )
+}
+
 internal fun dashProgressPercent(
     videoDone: Int,
     videoTotal: Int,
@@ -649,7 +708,7 @@ class VideoDownloadWorker(
                     } else if (isHls && !isSeparateAudio && (url.startsWith("https://") || url.startsWith("http://"))) {
                         val lastReportedAt = AtomicLong(0L)
                         val speedTracker = DownloadSpeedTracker()
-                        val localPlaylist = downloadHlsToLocal(url, headerMap, hlsDir) { percent, bytes ->
+                        val hlsResult = downloadHlsToLocal(url, headerMap, hlsDir) { percent, bytes ->
                             val now = System.currentTimeMillis()
                             val prev = lastReportedAt.get()
                             if (percent == 100 || (now - prev >= 500L && lastReportedAt.compareAndSet(prev, now))) {
@@ -670,12 +729,12 @@ class VideoDownloadWorker(
                         }
                         report(VideoDownloadStatus.Saving, 100, "Finalizing video…")
                         val remuxed = remuxWithFallbacks(
-                            url = localPlaylist.absolutePath,
+                            url = hlsResult.file.absolutePath,
                             audioUrl = null,
                             headers = emptyMap(),
                             mp4Temp = mp4Temp,
                             mkvTemp = mkvTemp,
-                            isHls = true,
+                            isHls = hlsResult.isPlaylist,
                             caFile = null,
                             localOnly = true,
                             subtitles = localSubs,
@@ -1363,12 +1422,14 @@ class VideoDownloadWorker(
         return DashLocalFiles(videoFile, audioFile, durationMs)
     }
 
+    private data class HlsDownloadResult(val file: File, val isPlaylist: Boolean)
+
     private suspend fun downloadHlsToLocal(
         playlistUrlRaw: String,
         headers: Map<String, String>,
         dir: File,
         onProgress: suspend (Int, Long) -> Unit,
-    ): File {
+    ): HlsDownloadResult {
         val sourceMarker = File(dir, "source.url")
         if (!sourceMarker.isFile || sourceMarker.readText() != playlistUrlRaw) {
             dir.deleteRecursively()
@@ -1390,7 +1451,7 @@ class VideoDownloadWorker(
         }
 
         val totalBytes = AtomicLong(0L)
-        suspend fun fetchBinary(url: String, out: File, onBytes: (suspend (Long) -> Unit)? = null) {
+        suspend fun fetchBinary(url: String, out: File, onBytes: (suspend (Long, Long) -> Unit)? = null) {
             if (out.isFile && out.length() > 0L) return
             var lastError: Exception? = null
             repeat(6) { attempt ->
@@ -1399,6 +1460,7 @@ class VideoDownloadWorker(
                 try {
                     client.newCall(buildRequest(url)).execute().use { response ->
                         check(response.isSuccessful) { "Segment HTTP ${response.code}" }
+                        val contentLength = response.body.contentLength()
                         val buffer = ByteArray(64 * 1024)
                         response.body.byteStream().use { input ->
                             out.outputStream().use { output ->
@@ -1409,7 +1471,7 @@ class VideoDownloadWorker(
                                     output.write(buffer, 0, read)
                                     fileBytes += read
                                     val total = totalBytes.addAndGet(read.toLong())
-                                    onBytes?.invoke(total)
+                                    onBytes?.invoke(total, contentLength)
                                 }
                             }
                         }
@@ -1457,45 +1519,24 @@ class VideoDownloadWorker(
             text = fetchText(currentUrl.toString())
         }
 
-        val lines = text.lines()
-        val uriAttr = Regex("""URI="([^"]+)"""")
-        val tasks = mutableListOf<Pair<String, File>>()
-        var keyIndex = 0
-        var mapIndex = 0
-        var segIndex = 0
-        val rewritten = StringBuilder(text.length + 1024)
+        val plan = parseHlsPlaylist(text, currentUrl)
+        val tasks = plan.tasks.map { (taskUrl, fileName) -> taskUrl to File(dir, fileName) }
+        val segmentCount = plan.uniqueSegmentCount
+        check(segmentCount > 0) { "Playlist has no segments" }
 
-        for (raw in lines) {
-            val line = raw.trim()
-            when {
-                line.startsWith("#EXT-X-KEY:") && uriAttr.containsMatchIn(line) -> {
-                    val match = uriAttr.find(line)!!
-                    val ref = match.groupValues[1]
-                    val resolved = currentUrl.resolve(ref) ?: error("Invalid key URI")
-                    val keyFile = File(dir, "key_${keyIndex++}.key")
-                    tasks.add(resolved.toString() to keyFile)
-                    rewritten.append(line.replace(match.value, "URI=\"${keyFile.name}\"")).append('\n')
+        // Single unencrypted byte-range file (e.g. KissKH) can be remuxed directly and avoids malformed last-range tags.
+        if (plan.isSingleBackingFile) {
+            val (backingUrl, backingFile) = tasks.single()
+            if (!backingFile.isFile || backingFile.length() <= 0L) {
+                fetchBinary(backingUrl, backingFile) { bytes, contentLength ->
+                    val pct = if (contentLength > 0L) ((bytes * 100L) / contentLength).toInt().coerceIn(0, 99) else -1
+                    onProgress(pct, bytes)
                 }
-                line.startsWith("#EXT-X-MAP:") && uriAttr.containsMatchIn(line) -> {
-                    val match = uriAttr.find(line)!!
-                    val ref = match.groupValues[1]
-                    val resolved = currentUrl.resolve(ref) ?: error("Invalid init segment URI")
-                    val initFile = File(dir, "init_${mapIndex++}.mp4")
-                    tasks.add(resolved.toString() to initFile)
-                    rewritten.append(line.replace(match.value, "URI=\"${initFile.name}\"")).append('\n')
-                }
-                line.isNotEmpty() && !line.startsWith("#") -> {
-                    val resolved = currentUrl.resolve(line) ?: error("Invalid segment URI")
-                    val segFile = File(dir, "seg_${(segIndex++).toString().padStart(5, '0')}.ts")
-                    tasks.add(resolved.toString() to segFile)
-                    rewritten.append(segFile.name).append('\n')
-                }
-                else -> rewritten.append(raw).append('\n')
             }
+            onProgress(100, backingFile.length())
+            return HlsDownloadResult(backingFile, isPlaylist = false)
         }
 
-        val segmentCount = segIndex
-        check(segmentCount > 0) { "Playlist has no segments" }
         var existingSegments = 0
         var existingBytes = 0L
         for ((_, file) in tasks) {
@@ -1524,7 +1565,7 @@ class VideoDownloadWorker(
                 async {
                     if (alreadySaved) return@async
                     limiter.withPermit {
-                        fetchBinary(taskUrl, outFile) { bytes ->
+                        fetchBinary(taskUrl, outFile) { bytes, _ ->
                             val done = completedSegments.get()
                             val pct = if (done > 0) ((done * 100L) / segmentCount).toInt().coerceIn(0, 99) else -1
                             onProgress(pct, bytes)
@@ -1540,8 +1581,8 @@ class VideoDownloadWorker(
         }
 
         val localPlaylist = File(dir, "index.m3u8")
-        localPlaylist.writeText(rewritten.toString())
-        return localPlaylist
+        localPlaylist.writeText(plan.rewrittenPlaylist)
+        return HlsDownloadResult(localPlaylist, isPlaylist = true)
     }
 
     private suspend fun downloadDirect(
