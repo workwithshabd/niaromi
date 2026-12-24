@@ -81,7 +81,7 @@ android {
         create("beta") {
             initWith(release)
             applicationIdSuffix = ".beta"
-            versionNameSuffix = "-beta.1"
+            versionNameSuffix = "-beta.2"
             buildConfigField("boolean", "IS_BETA", "true")
             signingConfig = githubReleaseSigning ?: debug.signingConfig
 
