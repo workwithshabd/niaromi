@@ -522,10 +522,12 @@ private fun VideoDownloadRow(
 ) {
     val statusText = when (record.status) {
         VideoDownloadStatus.Queued -> "Queued"
-        VideoDownloadStatus.Downloading -> if (record.progress >= 0) {
-            "Downloading · ${record.progress}%"
-        } else {
-            "Downloading…"
+        VideoDownloadStatus.Downloading -> {
+            val details = listOfNotNull(
+                if (record.progress >= 0) "${record.progress}%" else null,
+                record.speed,
+            ).joinToString(" · ")
+            if (details.isNotEmpty()) "Downloading · $details" else "Downloading…"
         }
         VideoDownloadStatus.Saving -> "Saving stream offline…"
         VideoDownloadStatus.Failed -> record.error?.let { "Failed · $it" } ?: "Download failed"

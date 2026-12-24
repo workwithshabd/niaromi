@@ -427,8 +427,13 @@ internal fun VideoDetails(
                         job?.status == VideoDownloadStatus.Queued -> "Queued"
                         job?.status == VideoDownloadStatus.Saving ->
                             if (job.progress >= 0) "Saving ${job.progress}%" else "Saving…"
-                        job?.status == VideoDownloadStatus.Downloading ->
-                            if (job.progress >= 0) "Downloading ${job.progress}%" else "Downloading…"
+                        job?.status == VideoDownloadStatus.Downloading -> {
+                            val details = listOfNotNull(
+                                if (job.progress >= 0) "${job.progress}%" else null,
+                                job.speed,
+                            ).joinToString(" · ")
+                            if (details.isNotEmpty()) "Downloading $details" else "Downloading…"
+                        }
                         job?.status == VideoDownloadStatus.Failed ->
                             job.error?.takeIf { it.isNotBlank() }?.let { "Failed: $it" } ?: "Download failed"
                         else -> null

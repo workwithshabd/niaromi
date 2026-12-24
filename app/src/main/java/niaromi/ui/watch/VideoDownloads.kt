@@ -78,8 +78,89 @@ data class VideoDownloadRecord(
     val progress: Int = -1,
     val error: String? = null,
     val workId: String? = null,
+    val speed: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 )
+
+internal fun dashProgressPercent(
+    videoDone: Int,
+    videoTotal: Int,
+    videoBandwidth: Long,
+    audioDone: Int,
+    audioTotal: Int,
+    audioBandwidth: Long,
+): Int {
+    if (videoTotal <= 0 && audioTotal <= 0) return -1
+    if (videoDone <= 0 && audioDone <= 0) return -1
+    val hasVideo = videoTotal > 0
+    val hasAudio = audioTotal > 0
+    val videoWeight: Double
+    val audioWeight: Double
+    when {
+        hasVideo && hasAudio && videoBandwidth > 0L && audioBandwidth > 0L -> {
+            videoWeight = videoBandwidth.toDouble() * videoTotal
+            audioWeight = audioBandwidth.toDouble() * audioTotal
+        }
+        hasVideo && hasAudio -> {
+            // Video streams typically dominate file size when the MPD omits bandwidth.
+            videoWeight = 0.95
+            audioWeight = 0.05
+        }
+        hasVideo -> {
+            videoWeight = 1.0
+            audioWeight = 0.0
+        }
+        else -> {
+            videoWeight = 0.0
+            audioWeight = 1.0
+        }
+    }
+    val totalWeight = videoWeight + audioWeight
+    if (totalWeight <= 0.0) return -1
+    val videoFraction = if (hasVideo) (videoDone.toDouble() / videoTotal).coerceIn(0.0, 1.0) else 0.0
+    val audioFraction = if (hasAudio) (audioDone.toDouble() / audioTotal).coerceIn(0.0, 1.0) else 0.0
+    return (((videoFraction * videoWeight + audioFraction * audioWeight) / totalWeight) * 100.0)
+        .toInt()
+        .coerceIn(0, 100)
+}
+
+internal fun formatDownloadSpeed(bytesPerSec: Long): String? = when {
+    bytesPerSec <= 0L -> null
+    bytesPerSec >= 1024L * 1024L -> "%.1f MB/s".format(bytesPerSec / (1024.0 * 1024.0))
+    bytesPerSec >= 1024L -> "${bytesPerSec / 1024L} KB/s"
+    else -> "$bytesPerSec B/s"
+}
+
+internal class DownloadSpeedTracker(private val minWindowMs: Long = 250L) {
+    private var lastBytes = -1L
+    private var lastTimeMs = -1L
+    private var smoothedBps = 0.0
+
+    @Synchronized
+    fun reset() {
+        lastBytes = -1L
+        lastTimeMs = -1L
+        smoothedBps = 0.0
+    }
+
+    @Synchronized
+    fun sample(bytes: Long, nowMs: Long = System.currentTimeMillis()): String? {
+        if (bytes < 0L) return formatDownloadSpeed(smoothedBps.toLong())
+        if (lastBytes < 0L || bytes < lastBytes) {
+            lastBytes = bytes
+            lastTimeMs = nowMs
+            return null
+        }
+        val dt = nowMs - lastTimeMs
+        if (dt >= minWindowMs) {
+            val instant = ((bytes - lastBytes) * 1000.0) / dt
+            smoothedBps = if (smoothedBps <= 0.0) instant else 0.35 * instant + 0.65 * smoothedBps
+            lastBytes = bytes
+            lastTimeMs = nowMs
+        }
+        return formatDownloadSpeed(smoothedBps.toLong())
+    }
+}
 
 internal class VideoDownloadStore(context: Context) {
     private val prefs = context.getSharedPreferences("watch_downloads", Context.MODE_PRIVATE)
@@ -133,6 +214,7 @@ internal class VideoDownloadStore(context: Context) {
             .put("progress", record.progress)
             .put("error", record.error.orEmpty())
             .put("workId", record.workId.orEmpty())
+            .put("speed", record.speed.orEmpty())
             .put("updatedAt", record.updatedAt)
         jobsPrefs.edit { putString(record.episodeKey, obj.toString()) }
         jobsVersion.value++
@@ -161,6 +243,7 @@ internal class VideoDownloadStore(context: Context) {
             progress = obj.optInt("progress", -1),
             error = obj.optString("error").ifBlank { null },
             workId = obj.optString("workId").ifBlank { null },
+            speed = obj.optString("speed").ifBlank { null },
             updatedAt = obj.optLong("updatedAt", 0L),
         )
     }.getOrNull()
@@ -186,6 +269,7 @@ internal class VideoDownloadStore(context: Context) {
                             .ifBlank { store.getJob(key)?.title ?: "Video" }
                         val progress = info.progress.getInt(VideoDownloadWorker.KEY_PROGRESS, -1)
                         val stage = info.progress.getString(VideoDownloadWorker.KEY_STATUS)
+                        val speed = info.progress.getString(VideoDownloadWorker.KEY_SPEED)?.ifBlank { null }
                         val status = when {
                             info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.BLOCKED ->
                                 VideoDownloadStatus.Queued
@@ -198,6 +282,7 @@ internal class VideoDownloadStore(context: Context) {
                             status = status,
                             progress = progress,
                             workId = info.id.toString(),
+                            speed = speed,
                         )
                     }
                 }
@@ -261,7 +346,12 @@ class VideoDownloadWorker(
         val subsDir = File(store.ensureDir(), "${Hash.sha256(key).take(24)}.subs")
         var server: HttpServer? = null
 
-        suspend fun report(status: VideoDownloadStatus, percent: Int?, text: String) {
+        suspend fun report(
+            status: VideoDownloadStatus,
+            percent: Int?,
+            text: String,
+            speed: String? = null,
+        ) {
             val pct = percent?.takeIf { it >= 0 }?.coerceIn(0, 100) ?: -1
             store.putJob(
                 VideoDownloadRecord(
@@ -270,6 +360,7 @@ class VideoDownloadWorker(
                     status = status,
                     progress = pct,
                     workId = id.toString(),
+                    speed = speed,
                 ),
             )
             setProgress(
@@ -278,6 +369,7 @@ class VideoDownloadWorker(
                     KEY_TITLE to title,
                     KEY_STATUS to status.name,
                     KEY_PROGRESS to pct,
+                    KEY_SPEED to speed.orEmpty(),
                 ),
             )
             val builder = NotificationCompat.Builder(applicationContext, Notifications.CHANNEL_DOWNLOADER_PROGRESS)
@@ -442,30 +534,44 @@ class VideoDownloadWorker(
                         targetExt = "mp4"
                         resultFile = mp4Temp
                         var lastReportedAt = 0L
-                        downloadDirect(url, headerMap, mp4Temp) { percent ->
+                        val speedTracker = DownloadSpeedTracker()
+                        downloadDirect(url, headerMap, mp4Temp) { percent, bytes ->
                             val now = System.currentTimeMillis()
                             if (percent == 100 || now - lastReportedAt >= 500L) {
                                 lastReportedAt = now
+                                val speed = speedTracker.sample(bytes, now)
+                                val details = listOfNotNull(
+                                    percent?.let { "$it%" },
+                                    speed,
+                                ).joinToString(" · ")
                                 report(
                                     VideoDownloadStatus.Downloading,
                                     percent,
-                                    if (percent != null) "Downloading… $percent%" else "Downloading…",
+                                    if (details.isNotEmpty()) "Downloading… $details" else "Downloading…",
+                                    speed = speed,
                                 )
                             }
                         }
                     } else if (isDash && (url.startsWith("https://") || url.startsWith("http://"))) {
                         val lastReportedAt = AtomicLong(0L)
+                        val speedTracker = DownloadSpeedTracker()
                         val dashResult = downloadDashToLocal(url, headerMap, dashDir) { percent, bytes ->
                             val now = System.currentTimeMillis()
                             val prev = lastReportedAt.get()
                             if (percent == 100 || (now - prev >= 500L && lastReportedAt.compareAndSet(prev, now))) {
+                                val speed = speedTracker.sample(bytes, now)
                                 val mb = "%.1f".format(bytes / (1024.0 * 1024.0))
-                                val label = if (percent >= 0) {
-                                    "Downloading… $percent% ($mb MB)"
-                                } else {
-                                    "Downloading… $mb MB"
-                                }
-                                report(VideoDownloadStatus.Downloading, percent.takeIf { it >= 0 }, label)
+                                val details = listOfNotNull(
+                                    if (percent >= 0) "$percent%" else null,
+                                    speed,
+                                    "$mb MB",
+                                ).joinToString(" · ")
+                                report(
+                                    VideoDownloadStatus.Downloading,
+                                    percent.takeIf { it >= 0 },
+                                    "Downloading… $details",
+                                    speed = speed,
+                                )
                             }
                         }
                         if (dashResult != null) {
@@ -505,6 +611,7 @@ class VideoDownloadWorker(
                             report(VideoDownloadStatus.Downloading, null, "Preparing stream…")
                             val caFile = ensureCaBundle(applicationContext)
                             var lastAt = 0L
+                            val speedTracker = DownloadSpeedTracker()
                             val remuxed = remuxWithFallbacks(
                                 url = url,
                                 audioUrl = audioUrl,
@@ -521,12 +628,18 @@ class VideoDownloadWorker(
                                     val now = System.currentTimeMillis()
                                     if (pct == 100 || now - lastAt >= 500L) {
                                         lastAt = now
-                                        val text = when {
-                                            pct >= 0 -> "Downloading… $pct%"
-                                            bytes > 0L -> "Downloading… ${"%.1f".format(bytes / (1024.0 * 1024.0))} MB"
-                                            else -> "Downloading…"
-                                        }
-                                        report(VideoDownloadStatus.Downloading, pct.takeIf { it >= 0 }, text)
+                                        val speed = speedTracker.sample(bytes, now)
+                                        val details = listOfNotNull(
+                                            if (pct >= 0) "$pct%" else null,
+                                            speed,
+                                            if (bytes > 0L) "${"%.1f".format(bytes / (1024.0 * 1024.0))} MB" else null,
+                                        ).joinToString(" · ")
+                                        report(
+                                            VideoDownloadStatus.Downloading,
+                                            pct.takeIf { it >= 0 },
+                                            if (details.isNotEmpty()) "Downloading… $details" else "Downloading…",
+                                            speed = speed,
+                                        )
                                     }
                                 },
                             )
@@ -535,17 +648,24 @@ class VideoDownloadWorker(
                         }
                     } else if (isHls && !isSeparateAudio && (url.startsWith("https://") || url.startsWith("http://"))) {
                         val lastReportedAt = AtomicLong(0L)
+                        val speedTracker = DownloadSpeedTracker()
                         val localPlaylist = downloadHlsToLocal(url, headerMap, hlsDir) { percent, bytes ->
                             val now = System.currentTimeMillis()
                             val prev = lastReportedAt.get()
                             if (percent == 100 || (now - prev >= 500L && lastReportedAt.compareAndSet(prev, now))) {
+                                val speed = speedTracker.sample(bytes, now)
                                 val mb = "%.1f".format(bytes / (1024.0 * 1024.0))
-                                val label = if (percent >= 0) {
-                                    "Downloading… $percent% ($mb MB)"
-                                } else {
-                                    "Downloading… $mb MB"
-                                }
-                                report(VideoDownloadStatus.Downloading, percent.takeIf { it >= 0 }, label)
+                                val details = listOfNotNull(
+                                    if (percent >= 0) "$percent%" else null,
+                                    speed,
+                                    "$mb MB",
+                                ).joinToString(" · ")
+                                report(
+                                    VideoDownloadStatus.Downloading,
+                                    percent.takeIf { it >= 0 },
+                                    "Downloading… $details",
+                                    speed = speed,
+                                )
                             }
                         }
                         report(VideoDownloadStatus.Saving, 100, "Finalizing video…")
@@ -600,6 +720,7 @@ class VideoDownloadWorker(
                             }
                         }
                         var lastReportedAt = 0L
+                        val speedTracker = DownloadSpeedTracker()
                         val remuxed = remuxWithFallbacks(
                             url = url,
                             audioUrl = audioUrl,
@@ -617,12 +738,18 @@ class VideoDownloadWorker(
                                 val now = System.currentTimeMillis()
                                 if (pct == 100 || now - lastReportedAt >= 500L) {
                                     lastReportedAt = now
-                                    val text = when {
-                                        pct >= 0 -> "Downloading… $pct%"
-                                        bytes > 0L -> "Downloading… ${"%.1f".format(bytes / (1024.0 * 1024.0))} MB"
-                                        else -> "Downloading…"
-                                    }
-                                    report(VideoDownloadStatus.Downloading, pct.takeIf { it >= 0 }, text)
+                                    val speed = speedTracker.sample(bytes, now)
+                                    val details = listOfNotNull(
+                                        if (pct >= 0) "$pct%" else null,
+                                        speed,
+                                        if (bytes > 0L) "${"%.1f".format(bytes / (1024.0 * 1024.0))} MB" else null,
+                                    ).joinToString(" · ")
+                                    report(
+                                        VideoDownloadStatus.Downloading,
+                                        pct.takeIf { it >= 0 },
+                                        if (details.isNotEmpty()) "Downloading… $details" else "Downloading…",
+                                        speed = speed,
+                                    )
                                 }
                             },
                         )
@@ -1101,7 +1228,6 @@ class VideoDownloadWorker(
         val videoTrack = tracks.firstOrNull { it.isVideo } ?: return null
         val audioTrack = tracks.firstOrNull { !it.isVideo }
         val durationMs = parseIsoDurationMs(mpdBody)
-        val totalSegments = videoTrack.segmentCount + (audioTrack?.segmentCount ?: 0)
         logcat(LogPriority.INFO) {
             "DASH OkHttp download: videoSegs=${videoTrack.segmentCount} audioSegs=${audioTrack?.segmentCount ?: 0} " +
                 "durationMs=$durationMs"
@@ -1128,7 +1254,19 @@ class VideoDownloadWorker(
         }
         sourceMarker.writeText(resumeKey)
         val totalBytes = AtomicLong(0L)
-        val doneSegments = AtomicInteger(0)
+        val videoDone = AtomicInteger(0)
+        val audioDone = AtomicInteger(0)
+        val audioTotal = audioTrack?.segmentCount ?: 0
+        val audioBandwidth = audioTrack?.bandwidth ?: 0L
+
+        fun currentPercent(cap: Int = 100): Int = dashProgressPercent(
+            videoDone = videoDone.get(),
+            videoTotal = videoTrack.segmentCount,
+            videoBandwidth = videoTrack.bandwidth,
+            audioDone = audioDone.get(),
+            audioTotal = audioTotal,
+            audioBandwidth = audioBandwidth,
+        ).let { if (it >= 0) it.coerceAtMost(cap) else -1 }
 
         suspend fun downloadSegmentToFile(targetUrl: String, outFile: File) {
             var lastError: Exception? = null
@@ -1148,15 +1286,7 @@ class VideoDownloadWorker(
                                     output.write(buffer, 0, read)
                                     fileBytes += read
                                     val total = totalBytes.addAndGet(read.toLong())
-                                    val done = doneSegments.get()
-                                    val pct = if (done >
-                                        0
-                                    ) {
-                                        ((done * 100L) / totalSegments).toInt().coerceIn(0, 99)
-                                    } else {
-                                        -1
-                                    }
-                                    onProgress(pct, total)
+                                    onProgress(currentPercent(cap = 99), total)
                                 }
                             }
                         }
@@ -1175,12 +1305,13 @@ class VideoDownloadWorker(
         }
 
         suspend fun downloadTrack(track: DashTrack, outFile: File) {
+            val trackDone = if (track.isVideo) videoDone else audioDone
             val doneMarker = File(dir, "${outFile.nameWithoutExtension}.done")
             val resumedIndex = doneMarker.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
                 ?.takeIf { it in 0..track.segmentCount && outFile.isFile && outFile.length() > 0L } ?: 0
             if (resumedIndex == 0) outFile.delete()
             totalBytes.addAndGet(if (outFile.isFile) outFile.length() else 0L)
-            doneSegments.addAndGet(resumedIndex)
+            trackDone.set(resumedIndex)
             java.io.FileOutputStream(outFile, resumedIndex > 0).buffered(256 * 1024).use { output ->
                 if (resumedIndex == 0) {
                     val initFile = File(dir, "${outFile.nameWithoutExtension}_init.tmp")
@@ -1214,9 +1345,8 @@ class VideoDownloadWorker(
                         } finally {
                             chunk.delete()
                         }
-                        val done = doneSegments.incrementAndGet()
-                        val pct = ((done * 100L) / totalSegments).toInt().coerceIn(0, 100)
-                        onProgress(pct, totalBytes.get())
+                        trackDone.incrementAndGet()
+                        onProgress(currentPercent(), totalBytes.get())
                     }
                     output.flush()
                     index = end
@@ -1418,7 +1548,7 @@ class VideoDownloadWorker(
         url: String,
         headers: Map<String, String>,
         destination: File,
-        onProgress: suspend (Int?) -> Unit,
+        onProgress: suspend (Int?, Long) -> Unit,
     ) {
         val request = Request.Builder().url(url).apply {
             headers.forEach { (name, value) -> header(name, value) }
@@ -1430,6 +1560,7 @@ class VideoDownloadWorker(
             val total = body.contentLength()
             var copied = 0L
             var lastPercent = -1
+            var lastReportAt = 0L
             val buffer = ByteArray(64 * 1024)
             body.byteStream().use { input ->
                 destination.outputStream().use { output ->
@@ -1439,12 +1570,12 @@ class VideoDownloadWorker(
                         if (read == -1) break
                         output.write(buffer, 0, read)
                         copied += read
-                        if (total > 0L) {
-                            val percent = ((copied * 100L) / total).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress(percent)
-                            }
+                        val now = System.currentTimeMillis()
+                        val percent = if (total > 0L) ((copied * 100L) / total).toInt() else null
+                        if ((percent != null && percent != lastPercent) || now - lastReportAt >= 500L) {
+                            if (percent != null) lastPercent = percent
+                            lastReportAt = now
+                            onProgress(percent, copied)
                         }
                     }
                 }
@@ -1469,6 +1600,7 @@ class VideoDownloadWorker(
         const val KEY_TITLE = "title"
         const val KEY_STATUS = "status"
         const val KEY_PROGRESS = "progress"
+        const val KEY_SPEED = "speed"
         private const val KEY_URL = "url"
         private const val KEY_HEADERS = "headers"
         private const val KEY_AUDIO = "audioUrl"
