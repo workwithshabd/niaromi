@@ -1374,9 +1374,11 @@ fun MangaInfoDialog(
     onDismissRequest: () -> Unit,
 ) {
     val graph = LocalContext.current.appGraph
-    val extension by produceState<String?>(null, manga.source) {
-        value = graph.extensionManager.getLoadedExtensions()
+    val extensionState by produceState(initialValue = false to null as String?, manga.source) {
+        val name = graph.extensionManager.getLoadedExtensions()
             .firstOrNull { extension -> extension.sources.any { it.id == manga.source } }?.name
+            ?: graph.sourceManager.get(manga.source)?.name
+        value = true to name
     }
     val statusText = when (manga.status.toInt()) {
         1 -> "Ongoing"
@@ -1413,8 +1415,15 @@ fun MangaInfoDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
+                val (extLoaded, extName) = extensionState
                 Text(
-                    text = "Extension: ${extension ?: if (manga.source == 0L) "Local" else "Unavailable"}",
+                    text = "Extension: ${
+                        extName ?: when {
+                            manga.source == 0L -> "Local"
+                            !extLoaded -> "Loading…"
+                            else -> "Unavailable"
+                        }
+                    }",
                     fontSize = 13.sp,
                     color = DetailMuted,
                 )

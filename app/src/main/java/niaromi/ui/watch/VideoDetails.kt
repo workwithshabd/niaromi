@@ -648,9 +648,15 @@ internal fun VideoDetails(
         TrackerDialog(title, progress) { tracking = false }
     }
     if (info) {
+        val extName = source?.name?.ifBlank { null } ?: extensionLabel(title.pkg)
         AlertDialog(onDismissRequest = { info = false }, title = { Text(name) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                source?.let { Text(it.name) }
+                Text(
+                    "Extension: $extName",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
                 ExpandableMangaDescription(
                     true,
                     details.description,
