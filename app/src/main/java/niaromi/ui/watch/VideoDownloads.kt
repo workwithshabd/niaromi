@@ -1453,6 +1453,7 @@ class VideoDownloadWorker(
         val totalBytes = AtomicLong(0L)
         suspend fun fetchBinary(url: String, out: File, onBytes: (suspend (Long, Long) -> Unit)? = null) {
             if (out.isFile && out.length() > 0L) return
+            val tmp = File(out.parentFile, "${out.name}.tmp")
             var lastError: Exception? = null
             repeat(6) { attempt ->
                 currentCoroutineContext().ensureActive()
@@ -1463,7 +1464,7 @@ class VideoDownloadWorker(
                         val contentLength = response.body.contentLength()
                         val buffer = ByteArray(64 * 1024)
                         response.body.byteStream().use { input ->
-                            out.outputStream().use { output ->
+                            tmp.outputStream().use { output ->
                                 while (true) {
                                     currentCoroutineContext().ensureActive()
                                     val read = input.read(buffer)
@@ -1475,14 +1476,21 @@ class VideoDownloadWorker(
                                 }
                             }
                         }
+                        check(contentLength <= 0L || fileBytes == contentLength) {
+                            "Incomplete download ($fileBytes/$contentLength bytes)"
+                        }
                     }
+                    // Commit only completed responses so resume never treats a truncated file as done.
+                    if (out.exists()) out.delete()
+                    check(tmp.renameTo(out)) { "Could not save segment file" }
                     return
                 } catch (e: CancellationException) {
+                    tmp.delete()
                     throw e
                 } catch (e: Exception) {
                     totalBytes.addAndGet(-fileBytes)
                     lastError = e
-                    out.delete()
+                    tmp.delete()
                     if (attempt < 5) kotlinx.coroutines.delay(minOf(500L * (1 shl attempt), 8_000L))
                 }
             }
