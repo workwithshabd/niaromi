@@ -9,6 +9,32 @@ import org.junit.jupiter.api.Test
 
 class VideoDownloadsProgressTest {
     @Test
+    fun classifyStreamKindDetectsPathMimeAndPrefix() {
+        assertEquals(StreamKind.Hls, classifyStreamKind("https://cdn.example/master.m3u8?token=abc"))
+        assertEquals(StreamKind.Dash, classifyStreamKind("https://cdn.example/manifest.mpd"))
+        assertEquals(
+            StreamKind.Hls,
+            classifyStreamKind("https://cdn.example/proxy?id=1", contentType = "application/vnd.apple.mpegurl"),
+        )
+        assertEquals(
+            StreamKind.Hls,
+            classifyStreamKind("https://cdn.example/stream/42", contentType = "text/plain", bodyPrefix = "#EXTM3U\n"),
+        )
+        assertEquals(
+            StreamKind.Dash,
+            classifyStreamKind("https://cdn.example/stream/42", contentType = "application/dash+xml"),
+        )
+        assertEquals(
+            StreamKind.Dash,
+            classifyStreamKind("https://cdn.example/stream/42", bodyPrefix = "<?xml version=\"1.0\"?><MPD>"),
+        )
+        assertEquals(
+            StreamKind.Direct,
+            classifyStreamKind("https://cdn.example/stream/42", contentType = "video/mp4"),
+        )
+    }
+
+    @Test
     fun parseHlsPlaylistDeduplicatesByteRangeBackingFile() {
         val m3u8 = """
             #EXTM3U
