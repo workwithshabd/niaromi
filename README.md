@@ -31,7 +31,10 @@ Niaromi is a variant of [Mihon](https://github.com/mihonapp/mihon) with a librar
 
 ## Get Niaromi
 
-Niaromi requires **Android 8.0 or later**.
+Niaromi requires **Android 8.0 or later**. It ships in two side-by-side release channels:
+
+- **Stable (`app.niaromi`):** recommended for everyday reading; **Watch** is hidden by default behind a Settings toggle while streaming and downloads are stabilized.
+- **Beta (`app.niaromi.beta`):** GitHub pre-releases with **Watch** enabled and mandatory Google Sign-In for testing new features before they land in Stable.
 
 ### 1. Install and set up the app
 
@@ -67,8 +70,9 @@ The table below reflects live testing of Watch extensions on a Redmi 9A (`M2006C
 
 | Extension | Category | Feed | Details / Episodes | Playback | Offline download | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Anichi** | Anime | ✅ (30) | ✅ (13 / 1180 eps tested) | ✅ Opened & buffered (`Solo Leveling S2`) | ✅ Live HLS (`One Piece · E1180`: 3% / 28.8 MB, 6% queue, cancelled cleanly) | Primary anime source; 4× concurrent HLS downloader verified |
-| **Cinejoy** | Movies & TV | ✅ (20) | ✅ (26 eps / 1 ep tested) | ⚠️ *Avengers* connected; *Black Clover E26* unreleased (`27/03/27`) | ⚠️ OkHttp DASH downloader verified parsing `.mpd` (`videoSegs=2120`); Cinejoy's upstream movie hosts (`67.159.52.153:443`) timed out / refused on this network | Direct playback/download depends on host reachability |
+| **Anichi** | Anime | ✅ (30) | ✅ (13 / 1180 eps tested) | ✅ `1080p Auto` (`Solo Leveling S2 E13`) + `1080p` offline | ✅ Complete (`One Piece · E1180`: `424 MB` `.mkv` + subs) | Primary anime source; `extensions-lib 16` helpers + IPv4-first DNS verified |
+| **KissKH** | K-Drama / Drama | ✅ | ✅ (10 eps tested) | ✅ Tested | ✅ Complete (`Merry Berry Love · E7`: `320.7 MB` `.mkv` + 6 subs) | `#EXT-X-BYTERANGE` deduplication + atomic `.tmp` writes verified |
+| **Cinejoy** | Movies & TV | ✅ (20) | ✅ (26 eps / 1 ep tested) | ⚠️ `Auto · 1080p` loads (`7.2 Mbps` DASH + subs); buffers on slow Wi-Fi / low-RAM | ⚠️ Verified to `38%` (`2.3 GB` / `810/2118` video segs) with loopback resume | Cancelled at `38%` to save storage; upstream hosts occasionally return `HTTP 500` |
 | **Moviewala** | Movies & TV | ✅ (50) | ⚠️ Mixed (1 ep on earlier sample; `The Avengers` returned 0 eps) | Untested | Untested | Largest movie feed tested |
 | **Vegamovies** | Movies & TV | ✅ (25) | ✅ (1 ep tested) | Untested | ⚠️ Sampled movie (`The Cat in the Hat`) returned `No playable video` | Feed and details load |
 | **ZinkMovies** | Movies & TV | ✅ (24) | ✅ (1 ep tested) | ⚠️ Failed on sampled title | Untested | Feed and details load |
@@ -78,11 +82,12 @@ The table below reflects live testing of Watch extensions on a Redmi 9A (`M2006C
 | **Watchroo** | Movies & TV | ✅ (20) | Untested | Untested | Untested | Feed loaded cleanly |
 | **WcoTv** | Cartoons / Anime | ✅ (16) | Untested | Untested | Untested | Feed loaded cleanly |
 
-**Additional library titles tested directly:**
-- **One Piece · Episode 1180** (Anichi, direct HLS `.m3u8` + subtitle track): **4× concurrent HLS download verified live (`Downloading… 3% (28.8 MB)` / `6%` in Download queue, foreground service active, manga-style row progress bar, and clean cancel/cleanup).**
-- **Black Clover Season 2 · Episode 12** (anime, HLS `.m3u8` with `.png`-disguised segments): **Feed, details, seasons, `1080p` playback, live `%` offline download, and cancel/cleanup verified.**
+**Additional library titles tested directly (Beta `v0.21.32-beta.2`):**
+- **One Piece · Episode 1180** (Anichi, HLS `.m3u8` + subtitle track): **Completed full download (`424 MB` valid Matroska `.mkv`, green checkmark, temp files cleaned up), hardware-decoded `1080p` offline playback with cue-based seeking (`11:24 / 23:35`), and saved watch progress (`11:41`).**
+- **Merry Berry Love (2026) · Episode 7** (KissKH, `#EXT-X-BYTERANGE` HLS `.m3u8` + 6 subtitle tracks): **Completed full single-file deduplicated download (`320.7 MB` `.mkv` in ~15s remux, live `Downloading 12% · 2.2 MB/s` progress, atomic `.tmp` verification, green checkmark).**
+- **Solo Leveling Season 2 · Episode 13** (Anichi): **Streamed smoothly in `1080p Auto` and grouped cleanly under `Solo Leveling` / `Season 2`.**
 - **Black Clover** (Cinejoy, `FetchType.Seasons`, 170 eps): **Cached details, `Season 1` / `Season 2` toggle chips, and cross-source library grouping verified. `E26` is unreleased (`27/03/27`) and returned `No playable video returned by this source`.**
-- **Avengers: Age of Ultron** (Cinejoy movie, local `.mpd` proxy): **Switched `.mpd` downloads to a streaming OkHttp `SegmentTemplate` downloader (`videoSegs=2120`, `durationMs=8478178`) with concurrent 10s-bounded subtitles and live `%`/MB progress; `curl` verified `seg0` at 7.3 MB/0.30s, while Cinejoy's remote upstream hosts returned `timeout` on *Age of Ultron* and `Failed to connect to /67.159.52.153:443` on *Endgame* on this network.**
+- **Avengers: Age of Ultron** (Cinejoy movie, local `.mpd` DASH proxy): **Resolved and rendered `Auto · 1080p` (`7216 kbps` H.264 + `en` WebVTT subtitles) without `ENETUNREACH` (buffers on slow Wi-Fi / low-RAM). DASH download resumed seamlessly across a proxy port/UUID change from `414` (`1.2 GB`) to `810/2118` video segments (`38.2%`, `2.3 GB`), then was cancelled to free phone storage.**
 
 **Watch extensions that need extra setup or failed during testing:**
 - **Debrid Index** / **Kartoons**: require configuring a user token inside extension settings first.
@@ -94,7 +99,7 @@ The table below reflects live testing of Watch extensions on a Redmi 9A (`M2006C
 
 - **Seasons:** Related seasons (even across different sources) combine into one card in **Watch** with season toggle chips inside the title screen. Adding any season to your library also adds matching seasons from the same source when available.
 - **In-player controls:** Use the **Episodes** icon in the top-right pill to switch episodes or seasons without leaving the player, pinch to zoom between **Fit** and **Fill**, and tap the **Rotate** icon to switch between landscape and portrait without changing your phone’s rotation lock.
-- **Offline downloads:** Tap the download icon on any episode row (or long-press → **Download offline**, or tap download in the player). While downloading, the row shows the same inline progress bar used for manga plus live status/percentage (or the failure reason if a host fails); tap the progress bar to cancel. Active, queued, and failed video downloads also appear alongside manga downloads in **Settings → Download queue**.
+- **Offline downloads:** Tap the download icon on any episode row (or long-press → **Download offline**, or tap download in the player). All playable HTTP streams share one unified downloader (Direct `.mp4`/`.mkv`/`.webm`, multi-segment & `#EXT-X-BYTERANGE` HLS, DASH `SegmentTemplate`, and extensionless proxy endpoints) with **live download speed**, **bandwidth-weighted DASH progress**, **atomic `.tmp` resume**, **automatic host fallback**, and **6-attempt backoff retries**. Tap the inline progress bar to cancel; active, queued, and failed video downloads also appear alongside manga downloads in **Settings → Download queue**.
 
 For future updates, open **Niaromi → Settings → Check for updates**. In-place upgrades require a build signed with the same certificate as your current installation.
 
