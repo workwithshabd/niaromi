@@ -88,6 +88,7 @@ import niaromi.ui.explore.ExploreState
 import niaromi.ui.explore.SourceFilterItem
 import niaromi.ui.explore.VideoCatalog
 import niaromi.ui.explore.mixExplore
+import niaromi.ui.explore.searchMatchScore
 import niaromi.ui.watch.AnimeTitle
 import niaromi.ui.watch.groupSeries
 
@@ -160,7 +161,11 @@ internal fun ExploreScreen(
                         isPreferredSource = source.id in state.preferredIds,
                     )
                 }
-            }.distinctBy { it.manga.id }.sortedByDescending { it.isPreferredSource }
+            }.distinctBy { it.manga.id }.sortedWith(
+                compareByDescending<ExploreItem> { searchMatchScore(it.manga.title, query) }
+                    .thenByDescending { it.isPreferredSource }
+                    .thenBy { it.manga.title.length },
+            )
         }
     }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -175,7 +180,7 @@ internal fun ExploreScreen(
         searchResults
     }
     val visible = selected?.let { listOf(it) } ?: videos
-    val rows = remember(manga, visible, visible.map { it.titles }) {
+    val rows = remember(manga, visible, visible.map { it.titles }, query) {
         val books = manga.map { Result.Book(it) }
         val groupedBySource = visible.associate { it.id to groupSeries(it.titles).map { g -> g.first() } }
         val shows = visible.groupBy { it.preferred }.toSortedMap(reverseOrder()).values.flatMap { sources ->
@@ -188,7 +193,22 @@ internal fun ExploreScreen(
                 }
             }
         }
-        mixExplore<Result>(books, shows).chunked(3)
+        val combined = if (query.isEmpty()) {
+            mixExplore<Result>(books, shows)
+        } else {
+            val rankedShows = shows.sortedWith(
+                compareByDescending<Result.Video> { searchMatchScore(it.title.anime.title, query) }
+                    .thenByDescending { it.catalog.preferred }
+                    .thenBy { it.title.anime.title.length },
+            )
+            // Group by relevance tier so exact matches stay at the top while keeping books and videos mixed.
+            val booksByScore = books.groupBy { searchMatchScore(it.item.manga.title, query) }
+            val showsByScore = rankedShows.groupBy { searchMatchScore(it.title.anime.title, query) }
+            (3 downTo 0).flatMap { score ->
+                mixExplore<Result>(booksByScore[score].orEmpty(), showsByScore[score].orEmpty())
+            }
+        }
+        combined.chunked(3)
     }
     val lastRow by remember(listState) {
         derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -236,7 +256,7 @@ internal fun ExploreScreen(
                     modifier = Modifier.fillMaxSize().searchBackdrop(scrolled),
                     contentPadding = PaddingValues(top = SearchHeaderHeight, bottom = 100.dp),
                 ) {
-                    if (videos.isNotEmpty()) {
+                    if (videos.isNotEmpty() || filter != null) {
                         item(key = "filter") {
                             CatalogFilter(videos, filter) {
                                 filter = it

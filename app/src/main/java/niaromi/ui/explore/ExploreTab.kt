@@ -102,12 +102,12 @@ fun ExploreTab(videoQuery: String?, consumed: () -> Unit) {
             navigator.push(MangaRoute(manga.id, fromSource = query.isNotEmpty(), fromSearch = true))
         },
         onRefresh = {
-            if (showWatch) videos.show(context.applicationContext, query, force = true)
+            if (showWatch) videos.show(context.applicationContext, query, force = true, immediate = true)
             viewModel.refresh()
         },
         onSearchQueryChange = viewModel::setSearchQuery,
         onSearchExtensions = {
-            if (showWatch) videos.show(context.applicationContext, query, force = true)
+            if (showWatch) videos.show(context.applicationContext, query, force = true, immediate = true)
             search(it)
         },
         onLoadMore = viewModel::loadNextPage,

@@ -21,4 +21,14 @@ class MixExploreTest {
         assertEquals(listOf(1, 2), mixExplore(emptyList(), listOf(1, 2)))
         assertEquals(listOf(1, 2), mixExplore(listOf(1, 2), emptyList()))
     }
+
+    @Test
+    fun searchMatchScorePrioritizesExactThenPrefixThenContains() {
+        assertEquals(3, searchMatchScore("One Piece", "one piece"))
+        assertEquals(3, searchMatchScore("Solo Leveling: Arise", "solo leveling arise"))
+        assertEquals(2, searchMatchScore("One Piece Film Red", "one piece"))
+        assertEquals(1, searchMatchScore("The One Piece Remake", "one piece"))
+        assertEquals(0, searchMatchScore("Naruto", "one piece"))
+        assertEquals(0, searchMatchScore("One Piece", "   "))
+    }
 }

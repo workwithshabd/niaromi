@@ -82,7 +82,7 @@ class ExploreViewModel(
     private var readTitles = emptySet<String>()
     private val seenTitles = mutableSetOf<String>()
 
-    private val sourceDispatcher = Dispatchers.IO.limitedParallelism(4)
+    private val sourceDispatcher = Dispatchers.IO.limitedParallelism(6)
 
     init {
         loadExploreFeed()
@@ -148,6 +148,27 @@ class ExploreViewModel(
                     .filter { it.lang in enabledLanguages || it.lang == "all" }
                     .filterNot { it.id.toString() in disabledSources }
 
+                // Show cached preview titles immediately while fresh results load.
+                if (!isRefresh && _state.value.allItems.isEmpty() && onlineSources.isNotEmpty()) {
+                    val sourcesById = onlineSources.associateBy { it.id }
+                    val cachedPreview = withContext(Dispatchers.IO) {
+                        sourcePreferences.explorePreviewIds.get().mapNotNull { id ->
+                            val manga = getManga.await(id) ?: return@mapNotNull null
+                            val source = sourcesById[manga.source] ?: return@mapNotNull null
+                            ExploreItem(
+                                manga = manga,
+                                sourceId = source.id,
+                                sourceName = source.name,
+                                isPreferredSource =
+                                source.id in preferredSourceIds || source.id.toString() in pinnedSources,
+                            )
+                        }
+                    }
+                    if (cachedPreview.isNotEmpty()) {
+                        _state.update { it.copy(allItems = cachedPreview) }
+                    }
+                }
+
                 if (onlineSources.isEmpty()) {
                     _state.update {
                         it.copy(
@@ -175,7 +196,7 @@ class ExploreViewModel(
                         async(sourceDispatcher) {
                             val isPreferred = source.id in preferredSourceIds || "${source.id}" in pinnedSources
                             try {
-                                val mangas = withTimeoutOrNull(8_000) {
+                                val mangas = withTimeoutOrNull(6_000) {
                                     suspend fun load(page: Int): List<SManga> {
                                         return if (source.supportsLatest && (rotation + source.id) % 2L == 0L) {
                                             source.getLatestUpdates(page).mangas

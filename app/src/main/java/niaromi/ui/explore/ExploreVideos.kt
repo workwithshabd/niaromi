@@ -67,7 +67,7 @@ internal class VideoCatalog(
         more = false
         message = "Loading…"
         try {
-            val result = withTimeout(20000) {
+            val result = withTimeout(15000) {
                 withContext(Dispatchers.IO) {
                     if (query.isEmpty()) {
                         source.getPopularAnime(page)
@@ -113,8 +113,11 @@ internal class VideoCatalog(
 }
 
 internal class ExploreVideos(private val scope: CoroutineScope) {
+    private data class LoadedSource(val pkg: String, val source: AnimeSource, val preferred: Boolean)
+
     var catalogs by mutableStateOf(emptyList<VideoCatalog>())
         private set
+    private var loadedSources: List<LoadedSource>? = null
     private var feed = emptyList<VideoCatalog>()
     private var search = emptyList<VideoCatalog>()
     private var lastQuery: String? = null
@@ -122,7 +125,7 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
     private var feedJob: Job? = null
     private var settings: List<Any>? = null
 
-    fun show(context: Context, query: String, force: Boolean = false) {
+    fun show(context: Context, query: String, force: Boolean = false, immediate: Boolean = false) {
         val service = AnimeExtensions(context)
         val preferences = context.appGraph.sourcePreferences
         val preferred = preferences.preferredExtensions.get()
@@ -133,16 +136,26 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
             settings = key
             feedJob?.cancel()
             searchJob?.cancel()
+            loadedSources = null
             feed = emptyList()
             search = emptyList()
             lastQuery = null
         }
         val sameSearch = query == lastQuery
-        if (query.isNotEmpty() && !sameSearch) search = emptyList()
         lastQuery = query
+
+        val cached = loadedSources
+        if (query.isNotEmpty() && !sameSearch) {
+            // Keep video catalogs populated from cache so the filter toggle never disappears during search.
+            search = cached?.map { VideoCatalog(it.pkg, it.source, query, it.preferred) }.orEmpty()
+        } else if (query.isEmpty() && feed.isEmpty() && cached != null) {
+            feed = cached.map { VideoCatalog(it.pkg, it.source, "", it.preferred) }
+        }
         catalogs = if (query.isEmpty()) feed else search
+
         if (!force && (
-                catalogs.isNotEmpty() || (sameSearch && searchJob?.isActive == true && query.isNotEmpty()) ||
+                (sameSearch && catalogs.isNotEmpty()) ||
+                    (sameSearch && searchJob?.isActive == true && query.isNotEmpty()) ||
                     (query.isEmpty() && feedJob?.isActive == true)
                 )
         ) {
@@ -150,15 +163,15 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
         }
         if (query.isEmpty()) feedJob?.cancel() else searchJob?.cancel()
         val job = scope.launch {
-            if (query.isNotEmpty()) delay(350)
-            val sources = withContext(Dispatchers.IO) {
+            if (query.isNotEmpty() && !immediate) delay(350)
+            val resolved = loadedSources ?: withContext(Dispatchers.IO) {
                 service.installed().filter(service::trusted).sortedByDescending {
                     it.pkg in preferred
                 }.flatMap { plugin ->
                     try {
                         service.sources(plugin).filter {
                             (it.lang == "all" || it.lang in languages) && it.id.toString() !in disabled
-                        }.map { VideoCatalog(plugin.pkg, it, query, plugin.pkg in preferred) }
+                        }.map { LoadedSource(plugin.pkg, it, plugin.pkg in preferred) }
                     } catch (e: Exception) {
                         coroutineContext.ensureActive()
                         logcat(LogPriority.ERROR, e) { "Failed to load video sources for ${plugin.pkg}" }
@@ -168,13 +181,40 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
                         emptyList()
                     }
                 }
+            }.also { loadedSources = it }
+
+            val sources = if (!force && query.isNotEmpty() && search.isNotEmpty() && lastQuery == query) {
+                search
+            } else {
+                resolved.map { VideoCatalog(it.pkg, it.source, query, it.preferred) }
             }
             if (query.isEmpty()) feed = sources else search = sources
             if (lastQuery == query) catalogs = sources
-            val limit = Semaphore(4)
+            val limit = Semaphore(6)
             sources.forEach { catalog -> launch { limit.withPermit { catalog.load() } } }
         }
         if (query.isEmpty()) feedJob = job else searchJob = job
+    }
+}
+
+private val nonAlnumRegex = Regex("""[^a-z0-9]+""")
+
+internal fun normalizeSearchText(text: String): String =
+    nonAlnumRegex.replace(text.lowercase(), " ").trim()
+
+/**
+ * Ranks how closely [title] matches [query]: 3 exact, 2 prefix, 1 phrase match, 0 otherwise.
+ */
+internal fun searchMatchScore(title: String, query: String): Int {
+    val normQuery = normalizeSearchText(query)
+    if (normQuery.isEmpty()) return 0
+    val normTitle = normalizeSearchText(title)
+    if (normTitle.isEmpty()) return 0
+    return when {
+        normTitle == normQuery -> 3
+        normTitle.startsWith(normQuery) -> 2
+        normTitle.contains(normQuery) -> 1
+        else -> 0
     }
 }
 
