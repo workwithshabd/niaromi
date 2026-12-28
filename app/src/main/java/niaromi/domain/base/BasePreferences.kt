@@ -5,7 +5,6 @@ import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import niaromi.BuildConfig
 import niaromi.core.common.preference.Preference
 import niaromi.core.common.preference.PreferenceStore
 import tachiyomi.i18n.MR
@@ -26,7 +25,7 @@ class BasePreferences(
 
     val hideWatch: Preference<Boolean> = preferenceStore.getBoolean(
         Preference.appStateKey("hide_watch"),
-        !BuildConfig.IS_BETA,
+        false,
     )
 
     val extensionInstaller: ExtensionInstallerPreference = ExtensionInstallerPreference(context, preferenceStore)

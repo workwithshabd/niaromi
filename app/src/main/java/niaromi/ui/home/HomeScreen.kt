@@ -44,7 +44,6 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEffect
 import kotlinx.serialization.Serializable
-import niaromi.BuildConfig
 import niaromi.R
 import niaromi.app.di.appGraph
 import niaromi.core.navigation.DownloadQueueRoute
@@ -128,7 +127,7 @@ sealed interface TopLevelRoute : NavKey {
 fun HomeScreen() {
     val context = LocalContext.current
     val hideWatchPref by remember { context.appGraph.basePreferences.hideWatch }.collectAsState()
-    val showWatch = BuildConfig.IS_BETA && !hideWatchPref
+    val showWatch = !hideWatchPref
     val visibleTabs = remember(showWatch) {
         if (showWatch) TABS else TABS.filterNot { it == TopLevelRoute.Watch }
     }

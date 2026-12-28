@@ -18,7 +18,7 @@
 Niaromi is built on top of [Mihon](https://github.com/mihonapp/mihon), redesigned so your library is always front and center:
 
 - **Read** keeps your manga, comics, and eBooks (EPUB files) neatly organized with new chapters right at the top.
-- **Watch** lets you track and watch anime, movies, or shows once you add your own video sources or extensions *(available in **Beta** while we finish polishing it)*.
+- **Watch** lets you track and watch anime, movies, or shows once you add your own video sources or extensions.
 - **Explore** lets you search across all your added sources in one place.
 
 Niaromi starts empty — it does not come with any books, manga, anime, or movies built in.
@@ -39,7 +39,7 @@ Niaromi starts empty — it does not come with any books, manga, anime, or movie
 
 Niaromi works on **Android 8.0 or newer**. You can install both versions side by side:
 
-- **Stable (recommended for most people):** Best for everyday reading. The **Watch** tab is hidden by default behind a Settings switch while video features are still being improved.
+- **Stable (recommended for most people):** Includes Read, Watch, and Explore. To hide video sources and the Watch tab, turn on **Settings → Hide Watch**.
 - **Beta (for testers):** Lets you try the latest **Watch** streaming and download features early. Requires signing in with Google.
 
 ## How to install Niaromi

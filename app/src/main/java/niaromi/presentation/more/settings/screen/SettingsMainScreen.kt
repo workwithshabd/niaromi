@@ -155,7 +155,6 @@ data object SettingsMainScreen : NavKey {
         }
 
         var showGitHubUpdateDialog by remember { mutableStateOf(false) }
-        var showWatchSoonDialog by remember { mutableStateOf(false) }
 
         val context = LocalContext.current
         val state = rememberLazyListState()
@@ -263,14 +262,8 @@ data object SettingsMainScreen : NavKey {
                                     title = "Hide Watch",
                                     subtitle = "Hide the Watch tab and video sources",
                                     icon = MaterialSymbols.RoundedFilled.PlayArrow,
-                                    checked = if (BuildConfig.IS_BETA) hideWatch else true,
-                                    onCheckedChange = { checked ->
-                                        if (!BuildConfig.IS_BETA && !checked) {
-                                            showWatchSoonDialog = true
-                                        } else {
-                                            hideWatchPref.set(checked)
-                                        }
-                                    },
+                                    checked = hideWatch,
+                                    onCheckedChange = { hideWatchPref.set(it) },
                                 )
                             }
                         }
@@ -376,19 +369,6 @@ data object SettingsMainScreen : NavKey {
         if (showGitHubUpdateDialog) {
             GitHubUpdateDialog(
                 onDismissRequest = { showGitHubUpdateDialog = false },
-            )
-        }
-
-        if (showWatchSoonDialog) {
-            AlertDialog(
-                onDismissRequest = { showWatchSoonDialog = false },
-                title = { Text("Watch coming soon") },
-                text = { Text("Watch is being worked on and will be available soon.") },
-                confirmButton = {
-                    TextButton(onClick = { showWatchSoonDialog = false }) {
-                        Text("OK")
-                    }
-                },
             )
         }
     }

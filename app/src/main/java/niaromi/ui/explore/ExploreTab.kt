@@ -20,7 +20,6 @@ import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import niaromi.BuildConfig
 import niaromi.app.di.appGraph
 import niaromi.core.navigation.LocalNavigator
 import niaromi.core.navigation.MangaRoute
@@ -78,7 +77,7 @@ fun ExploreTab(videoQuery: String?, consumed: () -> Unit) {
 
     val context = LocalContext.current
     val hideWatchPref by remember { context.appGraph.basePreferences.hideWatch }.collectAsState()
-    val showWatch = BuildConfig.IS_BETA && !hideWatchPref
+    val showWatch = !hideWatchPref
     val videos = viewModel.videoFeed
     LaunchedEffect(query, showWatch) {
         if (showWatch) videos.show(context.applicationContext, query)
