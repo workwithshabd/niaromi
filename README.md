@@ -10,7 +10,7 @@
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-27845B?style=for-the-badge)](#how-to-install-niaromi)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-266DB2?style=for-the-badge)](LICENSE)
 
-[Official website](https://workwithshabd.github.io/niaromi/) · [Discord](https://discord.gg/ZX9RGxcPy) · [How to install](#how-to-install-niaromi) · [What it can do](#what-you-can-do) · [Content notice](#important-notice) · [Get help](#report-a-problem)
+[Official website](https://workwithshabd.github.io/niaromi/) · [Screenshots](#screenshots) · [Discord](https://discord.gg/ZX9RGxcPy) · [How to install](#how-to-install-niaromi) · [What it can do](#what-you-can-do) · [Content notice](#important-notice) · [Get help](#report-a-problem)
 
 </div>
 
@@ -23,6 +23,19 @@ Niaromi is built on top of [Mihon](https://github.com/mihonapp/mihon), redesigne
 - **Explore** lets you search across all your added sources in one place.
 
 Niaromi starts empty — it does not come with any books, manga, anime, or movies built in.
+
+## Screenshots
+
+Example screens from the app:
+
+<table>
+  <tr>
+    <td align="center"><img src=".github/assets/screenshots/read.jpg" width="200" alt="Niaromi Read tab showing recent chapter updates and library covers" /><br /><sub><strong>Read</strong></sub></td>
+    <td align="center"><img src=".github/assets/screenshots/explore.jpg" width="200" alt="Niaromi Explore tab showing search bar and titles from added extensions" /><br /><sub><strong>Explore</strong></sub></td>
+    <td align="center"><img src=".github/assets/screenshots/watch.jpg" width="200" alt="Niaromi Watch tab showing recent updates and library titles" /><br /><sub><strong>Watch</strong></sub></td>
+    <td align="center"><img src=".github/assets/screenshots/details.jpg" width="200" alt="Niaromi title details page showing cover, Continue and Download buttons, and chapters list" /><br /><sub><strong>Title details</strong></sub></td>
+  </tr>
+</table>
 
 ## What you can do
 
