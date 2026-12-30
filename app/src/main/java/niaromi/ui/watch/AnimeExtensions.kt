@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.edit
+import androidx.core.content.pm.PackageInfoCompat
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.AnimeSourceFactory
 import niaromi.app.di.appGraph
@@ -16,10 +17,28 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import java.io.File
 
-internal data class AnimeApk(val name: String, val pkg: String, val url: HttpUrl, val signer: String)
+internal data class AnimeApk(
+    val name: String,
+    val pkg: String,
+    val url: HttpUrl,
+    val signer: String,
+    val code: Long,
+    val version: String,
+) {
+    fun isUpdateFor(installedCode: Long, installedSigner: String) =
+        code > installedCode && (signer.isBlank() || signer.equals(installedSigner, true))
+
+    fun verifyReplacement(installedCode: Long, installedSigner: String, candidateCode: Long, candidateSigner: String) {
+        require(installedSigner.equals(candidateSigner, true)) { "The extension publisher has changed" }
+        require(isUpdateFor(installedCode, installedSigner) && candidateCode == code) {
+            "Version mismatch. Refresh the extension list."
+        }
+    }
+}
 
 internal data class AnimePlugin(val info: PackageInfo, val name: String, val signer: String) {
     val pkg get() = info.packageName
+    val code get() = PackageInfoCompat.getLongVersionCode(info)
 }
 
 internal fun repositoryUrl(input: String): HttpUrl {
@@ -43,6 +62,7 @@ internal fun repositoryUrl(input: String): HttpUrl {
 @Suppress("DEPRECATION")
 internal class AnimeExtensions(private val context: Context) {
     companion object {
+        @Volatile
         var generation = 0
             private set
 
@@ -106,7 +126,7 @@ internal class AnimeExtensions(private val context: Context) {
     fun isPrivate(plugin: AnimePlugin) =
         plugin.info.applicationInfo?.sourceDir == File(directory, "${plugin.pkg}.apk").path
 
-    fun remove(plugin: AnimePlugin) {
+    fun remove(plugin: AnimePlugin) = synchronized(AnimeExtensions::class.java) {
         check(isPrivate(plugin))
         check(File(directory, "${plugin.pkg}.apk").delete())
         snapshot = null
@@ -114,7 +134,7 @@ internal class AnimeExtensions(private val context: Context) {
         generation++
     }
 
-    fun install(apk: AnimeApk) {
+    fun install(apk: AnimeApk, previous: AnimePlugin? = null) {
         directory.mkdirs()
         val file = File.createTempFile("anime-", ".apk", context.cacheDir)
         try {
@@ -128,9 +148,25 @@ internal class AnimeExtensions(private val context: Context) {
             require(candidate != null && candidate.pkg == apk.pkg) { "Invalid anime extension package" }
             require(apk.signer.isBlank() || apk.signer.equals(candidate.signer, true)) { "Unexpected extension signer" }
             val target = File(directory, "${candidate.pkg}.apk")
-            check(!target.exists() && file.renameTo(target)) { "Could not install ${apk.name}" }
-            snapshot = null
-            generation++
+            synchronized(AnimeExtensions::class.java) {
+                if (previous == null) {
+                    check(!target.exists()) { "Already installed" }
+                } else {
+                    check(previous.pkg == candidate.pkg)
+                    val installed = if (isPrivate(previous)) {
+                        requireNotNull(archive(target)) { "Extension was removed" }
+                    } else {
+                        check(!target.exists())
+                        requireNotNull(plugin(pm.getPackageInfo(previous.pkg, flags)))
+                    }
+                    check(installed.signer == previous.signer && installed.code == previous.code)
+                    apk.verifyReplacement(installed.code, installed.signer, candidate.code, candidate.signer)
+                }
+                // Replace only after the complete APK passes validation, keeping the previous file on failure.
+                check(file.renameTo(target)) { "Could not install ${apk.name}" }
+                snapshot = null
+                generation++
+            }
         } finally {
             file.delete()
         }

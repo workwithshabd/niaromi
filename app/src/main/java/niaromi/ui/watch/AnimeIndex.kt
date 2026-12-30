@@ -28,6 +28,9 @@ private class Entry(
     @ProtoNumber(2) val packageName: String = "",
     @ProtoNumber(3) val resources: Resources? = null,
     @ProtoNumber(4) val extensionLib: String = "",
+    @ProtoNumber(5) val versionCode: Long = 0,
+    @ProtoNumber(6) val versionName: String = "",
+    @ProtoNumber(205) val code: Long = 0,
     @ProtoNumber(204) val version: String = "",
     @ProtoNumber(201) val pkg: String = "",
     @ProtoNumber(202) val apk: String = "",
@@ -77,6 +80,13 @@ internal fun animeIndex(url: HttpUrl, fetch: (HttpUrl) -> ByteArray): List<Anime
         if (!apk.isHttps || pkg.isBlank()) return@mapNotNull null
         if (".animeextension." !in pkg && (lib ?: 0.0) < 14.0) return@mapNotNull null
         val name = entry.name.removePrefix("Aniyomi: ")
-        AnimeApk(if (entry.lang.isBlank()) name else "$name · ${entry.lang}", pkg, apk, signer)
+        AnimeApk(
+            if (entry.lang.isBlank()) name else "$name · ${entry.lang}",
+            pkg,
+            apk,
+            signer,
+            entry.versionCode.takeIf { it > 0 } ?: entry.code,
+            entry.versionName.ifBlank { entry.version },
+        )
     }
 }

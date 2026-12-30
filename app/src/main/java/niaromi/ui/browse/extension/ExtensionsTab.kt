@@ -1,11 +1,6 @@
 package niaromi.ui.browse.extension
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,50 +61,44 @@ fun extensionsTab(
                 extensionsViewModel.search(null)
             }
 
-            Column(Modifier.fillMaxSize()) {
-                TextButton(onClick = { showPreferredExtensions = true }) {
-                    Text("Preferred extensions")
-                }
-                Box(Modifier.weight(1f)) {
-                    ExtensionScreen(
-                        state = state,
-                        contentPadding = contentPadding,
-                        searchQuery = state.searchQuery,
-                        onLongClickItem = { extension ->
-                            when (extension) {
-                                is Extension.Available -> extensionsViewModel.installExtension(extension)
-                                is Extension.Installed -> {
-                                    if (context.isPackageInstalled(extension.pkgName)) {
-                                        extensionsViewModel.uninstallExtension(extension)
-                                    } else {
-                                        privateExtensionToUninstall = extension
-                                    }
-                                }
+            ExtensionScreen(
+                onPreferred = { showPreferredExtensions = true },
+                state = state,
+                contentPadding = contentPadding,
+                searchQuery = state.searchQuery,
+                onLongClickItem = { extension ->
+                    when (extension) {
+                        is Extension.Available -> extensionsViewModel.installExtension(extension)
+                        is Extension.Installed -> {
+                            if (context.isPackageInstalled(extension.pkgName)) {
+                                extensionsViewModel.uninstallExtension(extension)
+                            } else {
+                                privateExtensionToUninstall = extension
                             }
-                        },
-                        onClickItemCancel = extensionsViewModel::cancelInstallUpdateExtension,
-                        onClickUpdateAll = extensionsViewModel::updateAllExtensions,
-                        onOpenWebView = { extension ->
-                            extension.sources.getOrNull(0)?.let {
-                                navigator.push(
-                                    WebViewRoute(
-                                        url = it.baseUrl,
-                                        initialTitle = it.name,
-                                        sourceId = it.id,
-                                    ),
-                                )
-                            }
-                        },
-                        onInstallExtension = extensionsViewModel::installExtension,
-                        onOpenExtension = { navigator.push(ExtensionDetailsRoute(it.pkgName)) },
-                        onTrustExtension = { extensionsViewModel.trustExtension(it) },
-                        onUninstallExtension = { extensionsViewModel.uninstallExtension(it) },
-                        onUpdateExtension = extensionsViewModel::updateExtension,
-                        onRefresh = extensionsViewModel::findAvailableExtensions,
-                        onTogglePreferred = extensionsViewModel::togglePreferredExtension,
-                    )
-                }
-            }
+                        }
+                    }
+                },
+                onClickItemCancel = extensionsViewModel::cancelInstallUpdateExtension,
+                onClickUpdateAll = extensionsViewModel::updateAllExtensions,
+                onOpenWebView = { extension ->
+                    extension.sources.getOrNull(0)?.let {
+                        navigator.push(
+                            WebViewRoute(
+                                url = it.baseUrl,
+                                initialTitle = it.name,
+                                sourceId = it.id,
+                            ),
+                        )
+                    }
+                },
+                onInstallExtension = extensionsViewModel::installExtension,
+                onOpenExtension = { navigator.push(ExtensionDetailsRoute(it.pkgName)) },
+                onTrustExtension = { extensionsViewModel.trustExtension(it) },
+                onUninstallExtension = { extensionsViewModel.uninstallExtension(it) },
+                onUpdateExtension = extensionsViewModel::updateExtension,
+                onRefresh = extensionsViewModel::findAvailableExtensions,
+                onTogglePreferred = extensionsViewModel::togglePreferredExtension,
+            )
 
             val graph = context.appGraph
             val loaded by graph.extensionManager.loadedExtensionsFlow.collectAsStateWithLifecycle(null)

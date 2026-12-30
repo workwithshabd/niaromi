@@ -3,6 +3,7 @@ package niaromi.presentation.browse
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,22 +15,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +72,6 @@ import niaromi.presentation.core.components.material.PullRefresh
 import niaromi.presentation.core.components.material.padding
 import niaromi.presentation.core.components.material.topSmallPaddingValues
 import niaromi.presentation.core.i18n.stringResource
-import niaromi.presentation.core.screens.EmptyScreen
-import niaromi.presentation.core.screens.EmptyScreenAction
-import niaromi.presentation.core.screens.LoadingScreen
 import niaromi.presentation.core.theme.header
 import niaromi.presentation.core.util.plus
 import niaromi.presentation.util.rememberRequestPackageInstallsPermissionState
@@ -81,6 +84,7 @@ import tachiyomi.i18n.MR
 
 @Composable
 fun ExtensionScreen(
+    onPreferred: () -> Unit,
     state: ExtensionsViewModel.State,
     contentPadding: PaddingValues,
     searchQuery: String?,
@@ -96,51 +100,142 @@ fun ExtensionScreen(
     onRefresh: () -> Unit,
     onTogglePreferred: (Extension) -> Unit = {},
 ) {
-    val navigator = LocalNavigator.current
-
-    val video = rememberVideoRows(searchQuery, state.isRefreshing)
+    val video = rememberVideoRows(searchQuery)
+    var medium by rememberSaveable { mutableStateOf(ExtensionMedium.All) }
+    var section by rememberSaveable { mutableStateOf(ExtensionSection.All) }
+    val manga = if (medium == ExtensionMedium.Watch) emptyMap() else state.items
+    val watch = if (medium == ExtensionMedium.Read) emptyMap() else video.groups
+    val headers = (manga.keys + watch.keys).sortedWith(
+        compareBy<ExtensionUiModel.Header> {
+            when (it.section()) {
+                ExtensionSection.Updates -> 0
+                ExtensionSection.Review -> 1
+                ExtensionSection.Installed -> 2
+                else -> 3
+            }
+        }
+            .thenBy { (it as? ExtensionUiModel.Header.Text)?.text.orEmpty() },
+    )
+    val counts = headers.groupBy { it.section() }.mapValues { (_, group) ->
+        group.sumOf { manga[it].orEmpty().size + watch[it].orEmpty().size }
+    }
+    val visible = headers.filter {
+        section == ExtensionSection.All || it.section() == section ||
+            (section == ExtensionSection.Installed && it is ExtensionUiModel.Header.Resource)
+    }
+    val refresh = {
+        video.refresh()
+        onRefresh()
+    }
     PullRefresh(
         refreshing = state.isRefreshing,
-        onRefresh = onRefresh,
-        enabled = !state.isLoading,
+        onRefresh = refresh,
+        enabled = !state.isLoading && !video.loading,
     ) {
-        when {
-            state.isLoading && video.groups.isEmpty() -> LoadingScreen(Modifier.padding(contentPadding))
-            state.isEmpty && video.groups.isEmpty() && video.loading -> LoadingScreen(Modifier.padding(contentPadding))
-            state.isEmpty && video.groups.isEmpty() && video.failures.isEmpty() -> {
-                val msg = if (!searchQuery.isNullOrEmpty()) {
-                    MR.strings.no_results_found
-                } else {
-                    MR.strings.empty_screen
+        ExtensionContent(
+            video = video.copy(groups = watch),
+            state = state.copy(items = manga),
+            headers = visible,
+            dashboard = {
+                ExtensionDashboard(
+                    medium,
+                    section,
+                    counts,
+                    onPreferred,
+                    refresh,
+                    { medium = it },
+                    { section = it },
+                )
+            },
+            reset = {
+                medium = ExtensionMedium.All
+                section = ExtensionSection.All
+            },
+            filtered = section != ExtensionSection.All || medium != ExtensionMedium.All,
+            hasQuery = !searchQuery.isNullOrBlank(),
+            contentPadding = contentPadding,
+            onLongClickItem = onLongClickItem,
+            onClickItemCancel = onClickItemCancel,
+            onOpenWebView = onOpenWebView,
+            onInstallExtension = onInstallExtension,
+            onUninstallExtension = onUninstallExtension,
+            onUpdateExtension = onUpdateExtension,
+            onTrustExtension = onTrustExtension,
+            onOpenExtension = onOpenExtension,
+            onClickUpdateAll = onClickUpdateAll,
+            onTogglePreferred = onTogglePreferred,
+        )
+    }
+}
+
+private enum class ExtensionMedium { All, Read, Watch }
+
+private enum class ExtensionSection(val label: String) {
+    All("All"),
+    Installed("Installed"),
+    Updates("Updates"),
+    Review("Review"),
+    Available("Browse"),
+}
+
+private fun ExtensionUiModel.Header.section() = when (this) {
+    is ExtensionUiModel.Header.Text -> ExtensionSection.Available
+    is ExtensionUiModel.Header.Resource -> when (textRes) {
+        MR.strings.ext_updates_pending -> ExtensionSection.Updates
+        MR.strings.ext_not_loaded -> ExtensionSection.Review
+        else -> ExtensionSection.Installed
+    }
+}
+
+@Composable
+private fun ExtensionDashboard(
+    medium: ExtensionMedium,
+    section: ExtensionSection,
+    counts: Map<ExtensionSection, Int>,
+    onPreferred: () -> Unit,
+    refresh: () -> Unit,
+    selectMedium: (ExtensionMedium) -> Unit,
+    selectSection: (ExtensionSection) -> Unit,
+) {
+    val navigator = LocalNavigator.current
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ExtensionMedium.entries.forEach { item ->
+                        FilterChip(
+                            selected = item == medium,
+                            onClick = { selectMedium(item) },
+                            label = { Text(if (item == ExtensionMedium.All) "Both" else item.name) },
+                        )
+                    }
                 }
-                EmptyScreen(
-                    stringRes = msg,
-                    modifier = Modifier.padding(contentPadding),
-                    actions = listOf(
-                        EmptyScreenAction(
-                            stringRes = MR.strings.extensionStores,
-                            icon = MaterialSymbols.Rounded.Settings,
-                            onClick = { navigator.push(ExtensionStoresRoute) },
-                        ),
-                    ),
-                )
+                IconButton(onClick = refresh) { Icon(MaterialSymbols.Rounded.Refresh, "Refresh extensions") }
             }
-            else -> {
-                ExtensionContent(
-                    video = video,
-                    state = state,
-                    contentPadding = contentPadding,
-                    onLongClickItem = onLongClickItem,
-                    onClickItemCancel = onClickItemCancel,
-                    onOpenWebView = onOpenWebView,
-                    onInstallExtension = onInstallExtension,
-                    onUninstallExtension = onUninstallExtension,
-                    onUpdateExtension = onUpdateExtension,
-                    onTrustExtension = onTrustExtension,
-                    onOpenExtension = onOpenExtension,
-                    onClickUpdateAll = onClickUpdateAll,
-                    onTogglePreferred = onTogglePreferred,
-                )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ExtensionSection.entries.forEach { item ->
+                    val count = when (item) {
+                        ExtensionSection.All -> counts.values.sum()
+                        ExtensionSection.Installed -> counts.values.sum() - (counts[ExtensionSection.Available] ?: 0)
+                        else -> counts[item] ?: 0
+                    }
+                    FilterChip(
+                        selected = item == section,
+                        onClick = { selectSection(item) },
+                        label = { Text("${item.label}  $count") },
+                    )
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextButton(onClick = { navigator.push(ExtensionStoresRoute) }) { Text("Extension stores") }
+                TextButton(onClick = onPreferred) { Text("Preferred sources") }
             }
         }
     }
@@ -148,6 +243,11 @@ fun ExtensionScreen(
 
 @Composable
 private fun ExtensionContent(
+    headers: List<ExtensionUiModel.Header>,
+    dashboard: @Composable () -> Unit,
+    reset: () -> Unit,
+    filtered: Boolean,
+    hasQuery: Boolean,
     video: VideoRows,
     state: ExtensionsViewModel.State,
     contentPadding: PaddingValues,
@@ -169,6 +269,22 @@ private fun ExtensionContent(
     FastScrollLazyColumn(
         contentPadding = contentPadding + topSmallPaddingValues,
     ) {
+        item(key = "extension-controls") { dashboard() }
+        if (headers.isEmpty() && !video.loading && !state.isLoading) {
+            item {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        when {
+                            hasQuery -> "No matching extensions. Try a different search."
+                            filtered -> "No extensions in this view."
+                            else -> "Add an extension store to start browsing."
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (filtered) TextButton(onClick = reset) { Text("Show all extensions") }
+                }
+            }
+        }
         if (!installGranted && state.installer?.requiresSystemPermission == true) {
             item(key = "extension-permissions-warning") {
                 WarningBanner(
@@ -180,28 +296,31 @@ private fun ExtensionContent(
             }
         }
 
-        if (video.loading) item { androidx.compose.material3.LinearProgressIndicator() }
+        if (video.loading ||
+            state.isLoading
+        ) {
+            item { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        }
         if (video.failures.isNotEmpty()) {
             item {
                 Text("Could not refresh ${video.failures.joinToString()}", Modifier.padding(16.dp))
             }
         }
-        val headers = (state.items.keys + video.groups.keys).sortedBy { it is ExtensionUiModel.Header.Text }
         headers.forEach { header ->
             val manga = state.items[header].orEmpty()
             val videos = video.groups[header].orEmpty()
             item(
                 contentType = "header",
-                key = "extensionHeader-${header.hashCode()}",
+                key = "extensionHeader-$header",
             ) {
                 when (header) {
                     is ExtensionUiModel.Header.Resource -> {
                         val action: @Composable RowScope.() -> Unit =
-                            if (header.textRes == MR.strings.ext_updates_pending) {
+                            if (header.textRes == MR.strings.ext_updates_pending && manga.isNotEmpty()) {
                                 {
                                     Button(onClick = { onClickUpdateAll() }) {
                                         Text(
-                                            text = stringResource(MR.strings.ext_update_all),
+                                            text = "Update Read",
                                             style = LocalTextStyle.current.copy(
                                                 color = MaterialTheme.colorScheme.onPrimary,
                                             ),

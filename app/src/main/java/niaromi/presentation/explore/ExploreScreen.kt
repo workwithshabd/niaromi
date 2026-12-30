@@ -135,6 +135,7 @@ internal fun ExploreScreen(
     onLoadMore: () -> Unit = {},
     videos: List<VideoCatalog>,
     showWatchFilter: Boolean = videos.isNotEmpty(),
+    loadFailures: List<String> = emptyList(),
     onVideoClick: (AnimeTitle) -> Unit,
 ) {
     val shouldLoadMore by remember(listState) {
@@ -263,6 +264,15 @@ internal fun ExploreScreen(
                                 filter = it
                                 scope.launch { listState.scrollToItem(0) }
                             }
+                        }
+                    }
+                    if (loadFailures.isNotEmpty()) {
+                        item(key = "video-load-errors") {
+                            Text(
+                                "Could not load ${loadFailures.joinToString()}. Open Extensions → Watch → Test.",
+                                modifier = Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                     items(

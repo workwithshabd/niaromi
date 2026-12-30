@@ -96,6 +96,7 @@ fun ExploreTab(videoQuery: String?, consumed: () -> Unit) {
     ExploreScreen(
         videos = if (showWatch) videos.catalogs else emptyList(),
         showWatchFilter = showWatch,
+        loadFailures = if (showWatch) videos.loadFailures else emptyList(),
         onVideoClick = { if (showWatch) selected = it },
         state = state,
         listState = listState,

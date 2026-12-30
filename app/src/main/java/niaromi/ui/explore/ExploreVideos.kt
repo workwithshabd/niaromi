@@ -117,7 +117,8 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
 
     var catalogs by mutableStateOf(emptyList<VideoCatalog>())
         private set
-    private val pluginSources = mutableMapOf<String, List<AnimeSource>>()
+    var loadFailures by mutableStateOf(emptyList<String>())
+        private set
     private var loadedSources: List<LoadedSource>? = null
     private var feed = emptyList<VideoCatalog>()
     private var search = emptyList<VideoCatalog>()
@@ -135,12 +136,11 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
         val generation = AnimeExtensions.generation
         val key = listOf(preferred, languages, disabled, generation)
         val settingsChanged = key != settings
-        if (settingsChanged) {
-            val generationChanged = settings?.getOrNull(3) != generation
+        if (settingsChanged || force) {
             settings = key
             feedJob?.cancel()
             searchJob?.cancel()
-            if (generationChanged) pluginSources.clear()
+            loadFailures = emptyList()
             loadedSources = null
             // Keep existing catalogs visible until replacement sources finish loading so the filter never vanishes.
             lastQuery = null
@@ -172,25 +172,31 @@ internal class ExploreVideos(private val scope: CoroutineScope) {
         if (query.isEmpty()) feedJob?.cancel() else searchJob?.cancel()
         val job = scope.launch {
             if (query.isNotEmpty() && !immediate && !settingsChanged) delay(350)
+            val failures = mutableListOf<String>()
             val resolved = loadedSources ?: withContext(Dispatchers.IO) {
                 service.installed().filter(service::trusted).sortedByDescending {
                     it.pkg in preferred
                 }.flatMap { plugin ->
                     try {
-                        val all = pluginSources.getOrPut(plugin.pkg) { service.sources(plugin) }
+                        val all = service.sources(plugin)
                         all.filter {
                             (it.lang == "all" || it.lang in languages) && it.id.toString() !in disabled
                         }.map { LoadedSource(plugin.pkg, it, plugin.pkg in preferred) }
                     } catch (e: Exception) {
                         coroutineContext.ensureActive()
                         logcat(LogPriority.ERROR, e) { "Failed to load video sources for ${plugin.pkg}" }
+                        failures.add(plugin.name)
                         emptyList()
                     } catch (e: LinkageError) {
                         logcat(LogPriority.ERROR, e) { "Linkage error loading video sources for ${plugin.pkg}" }
+                        failures.add(plugin.name)
                         emptyList()
                     }
                 }
-            }.also { loadedSources = it }
+            }.also {
+                loadedSources = it
+                loadFailures = failures.toList()
+            }
 
             val reuseSearch = !force && !settingsChanged && query.isNotEmpty() && search.isNotEmpty() &&
                 lastQuery == query
