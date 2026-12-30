@@ -6,10 +6,11 @@
 
 [![Official Website](https://img.shields.io/badge/Website-niaromi-523E7A?style=for-the-badge)](https://workwithshabd.github.io/niaromi/)
 [![Download the latest APK](https://img.shields.io/badge/Download-Latest%20APK-725AC1?style=for-the-badge)](https://github.com/workwithshabd/niaromi/releases/latest)
+[![Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge)](https://discord.gg/ZX9RGxcPy)
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-27845B?style=for-the-badge)](#how-to-install-niaromi)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-266DB2?style=for-the-badge)](LICENSE)
 
-[Official website](https://workwithshabd.github.io/niaromi/) · [How to install](#how-to-install-niaromi) · [What it can do](#what-you-can-do) · [Content notice](#important-notice) · [Get help](#report-a-problem)
+[Official website](https://workwithshabd.github.io/niaromi/) · [Discord](https://discord.gg/ZX9RGxcPy) · [How to install](#how-to-install-niaromi) · [What it can do](#what-you-can-do) · [Content notice](#important-notice) · [Get help](#report-a-problem)
 
 </div>
 
@@ -111,7 +112,7 @@ You only see content after you add your own files or install third-party extensi
 
 Found a bug? Open an [issue on GitHub](https://github.com/workwithshabd/niaromi/issues) and include your Niaromi version, phone model, Android version, and what happened. If the app crashes, you can tap **Share crash log** — just look it over before posting it publicly.
 
-You can also reach out on [X (@workwithshabd)](https://x.com/workwithshabd) or Discord (**workwithshabd**).
+You can also join the [Niaromi Discord server](https://discord.gg/ZX9RGxcPy), reach out on [X (@workwithshabd)](https://x.com/workwithshabd), or message **workwithshabd** on Discord.
 
 ## Credits and license
 
