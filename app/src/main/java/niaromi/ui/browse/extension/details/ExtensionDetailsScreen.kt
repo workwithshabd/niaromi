@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import niaromi.core.navigation.LocalNavigator
@@ -15,7 +14,6 @@ import niaromi.presentation.browse.ExtensionDetailsScreen
 import niaromi.presentation.browse.PrivateExtensionUninstallDialog
 import niaromi.presentation.core.screens.EmptyScreen
 import niaromi.presentation.core.screens.LoadingScreen
-import niaromi.util.system.isPackageInstalled
 import tachiyomi.i18n.MR
 
 @Composable
@@ -26,7 +24,6 @@ fun ExtensionDetailsScreen(pkgName: String) {
         }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    val context = LocalContext.current
     val navigator = LocalNavigator.current
     var showUninstallDialog by remember { mutableStateOf(false) }
 
@@ -45,7 +42,7 @@ fun ExtensionDetailsScreen(pkgName: String) {
                 onClickDisableAll = { viewModel.toggleSources(false) },
                 onClickClearCookies = viewModel::clearCookies,
                 onClickUninstall = {
-                    if (context.isPackageInstalled(state.extension.pkgName)) {
+                    if (state.extension.isShared) {
                         viewModel.uninstallExtension()
                     } else {
                         showUninstallDialog = true

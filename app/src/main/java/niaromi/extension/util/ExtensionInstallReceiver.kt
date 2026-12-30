@@ -74,7 +74,7 @@ internal class ExtensionInstallReceiver(
             }
             Intent.ACTION_PACKAGE_REMOVED, ACTION_EXTENSION_REMOVED -> {
                 if (isReplacing(intent)) return
-                getPackageNameFromIntent(intent)?.let { events.trySend(Event.Removed(it)) }
+                getPackageNameFromIntent(intent)?.let { events.trySend(Event.Removed(context, it)) }
             }
         }
     }
@@ -100,7 +100,14 @@ internal class ExtensionInstallReceiver(
                 is Extension.NotLoaded -> listener.onExtensionNotLoaded(extension)
                 null -> {}
             }
-            is Event.Removed -> listener.onPackageUninstalled(event.pkgName)
+            is Event.Removed -> {
+                // A private update and an Android installation can share the same package name.
+                if (ExtensionLoader.getExtensionPackageInfoFromPkgName(event.context, event.pkgName) != null) {
+                    handle(Event.Installed(event.context, event.pkgName))
+                } else {
+                    listener.onPackageUninstalled(event.pkgName)
+                }
+            }
         }
     }
 
@@ -122,7 +129,7 @@ internal class ExtensionInstallReceiver(
 
     private sealed interface Event {
         data class Installed(val context: Context, val pkgName: String) : Event
-        data class Removed(val pkgName: String) : Event
+        data class Removed(val context: Context, val pkgName: String) : Event
     }
 
     companion object {

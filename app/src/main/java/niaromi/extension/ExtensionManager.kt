@@ -319,7 +319,7 @@ class ExtensionManager(
      * @param extension The extension to uninstall.
      */
     fun uninstallExtension(extension: Extension.Installed) {
-        installer.uninstallApk(extension.pkgName)
+        installer.uninstallApk(extension)
     }
 
     /**
@@ -374,7 +374,6 @@ class ExtensionManager(
         }
 
         override suspend fun onPackageUninstalled(pkgName: String) = loadMutex.withLock {
-            ExtensionLoader.uninstallPrivateExtension(context, pkgName)
             unregisterExtension(pkgName)
             updatePendingUpdatesCount()
         }

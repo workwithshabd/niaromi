@@ -26,7 +26,6 @@ import niaromi.presentation.components.TabContent
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.more.settings.widget.MultiSelectListPreferenceDialog
 import niaromi.ui.watch.AnimeExtensions
-import niaromi.util.system.isPackageInstalled
 import tachiyomi.i18n.MR
 
 @Composable
@@ -70,7 +69,7 @@ fun extensionsTab(
                     when (extension) {
                         is Extension.Available -> extensionsViewModel.installExtension(extension)
                         is Extension.Installed -> {
-                            if (context.isPackageInstalled(extension.pkgName)) {
+                            if (extension.isShared) {
                                 extensionsViewModel.uninstallExtension(extension)
                             } else {
                                 privateExtensionToUninstall = extension

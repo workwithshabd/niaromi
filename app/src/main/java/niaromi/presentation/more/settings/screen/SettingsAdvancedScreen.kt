@@ -50,7 +50,6 @@ import niaromi.domain.library.service.LibraryPreferences
 import niaromi.presentation.core.i18n.stringResource
 import niaromi.presentation.core.util.collectAsState
 import niaromi.presentation.more.settings.Preference
-import niaromi.util.system.isReleaseBuildType
 import niaromi.util.system.isShizukuInstalled
 import niaromi.util.system.powerManager
 import niaromi.util.system.setDefaultSettings
@@ -393,14 +392,6 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.ListPreference(
                     preference = extensionInstallerPref,
                     entries = extensionInstallerPref.entries
-                        .filter {
-                            // TODO: allow private option in stable versions once URL handling is more fleshed out
-                            if (isReleaseBuildType) {
-                                it != BasePreferences.ExtensionInstaller.PRIVATE
-                            } else {
-                                true
-                            }
-                        }
                         .associateWith { stringResource(it.titleRes) },
                     title = stringResource(MR.strings.ext_installer_pref),
                     onValueChanged = {

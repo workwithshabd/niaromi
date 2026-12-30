@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -26,7 +27,6 @@ import niaromi.extension.installer.Installer
 import niaromi.extension.model.Extension
 import niaromi.extension.model.InstallStep
 import niaromi.util.storage.getUriCompat
-import niaromi.util.system.isPackageInstalled
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -89,10 +89,12 @@ class ExtensionInstaller(
 
                 // The store's index names the apk, but nothing ties what's served there to the store's key
                 val packageInfo = ExtensionLoader.getArchivePackageInfo(context, tmpFile)
+                    ?.takeIf { it.packageName == extension.pkgName }
+                    ?.takeIf { PackageInfoCompat.getLongVersionCode(it) == extension.versionCode }
                     ?.takeIf { extension.store.signingKey in ExtensionLoader.getSignatures(it).orEmpty() }
                 if (packageInfo == null) {
                     tmpFile.delete()
-                    throw Exception("Extension isn't signed with the key of ${extension.store.name}")
+                    throw Exception("Extension does not match its listing in ${extension.store.name}")
                 }
 
                 ensureActive()
@@ -179,13 +181,9 @@ class ExtensionInstaller(
         Installer.cancelInstallQueue(pkgName.hashCode().toLong())
     }
 
-    /**
-     * Starts an intent to uninstall the extension by the given package name.
-     *
-     * @param pkgName The package name of the extension to uninstall
-     */
-    fun uninstallApk(pkgName: String) {
-        if (context.isPackageInstalled(pkgName)) {
+    fun uninstallApk(extension: Extension.Installed) {
+        val pkgName = extension.pkgName
+        if (extension.isShared) {
             @Suppress("DEPRECATION")
             val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE, "package:$pkgName".toUri())
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

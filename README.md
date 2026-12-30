@@ -84,7 +84,7 @@ Because Niaromi starts empty, you need to add a list of extensions (called an **
 
 1. Go to **Settings → Extensions** (or **Settings → Browse → Extensions**).
 2. Search for the extension you want.
-3. Tap **Install** and confirm on your phone.
+3. Tap **Install**. By default, Niaromi installs and updates extensions privately without Android installer prompts. For reading extensions, you can change this under **Settings → Advanced → Installer**.
 4. The first time you open it, tap **Trust and open** to turn it on.
 5. Open **Explore** to search everything at once — or tap **All titles ▾** at the top right to pick just videos or one specific source.
 
