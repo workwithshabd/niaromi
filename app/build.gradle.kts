@@ -31,8 +31,8 @@ android {
     defaultConfig {
         applicationId = "app.niaromi"
 
-        versionCode = 69
-        versionName = "0.21.33"
+        versionCode = 70
+        versionName = "0.21.34"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "true")
         buildConfigField("boolean", "IS_BETA", "false")
@@ -81,7 +81,7 @@ android {
         create("beta") {
             initWith(release)
             applicationIdSuffix = ".beta"
-            versionNameSuffix = "-beta.2"
+            versionNameSuffix = "-beta.1"
             buildConfigField("boolean", "IS_BETA", "true")
             signingConfig = githubReleaseSigning ?: debug.signingConfig
 
