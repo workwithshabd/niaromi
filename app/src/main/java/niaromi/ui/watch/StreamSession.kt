@@ -54,7 +54,45 @@ internal fun qualityOrder(
         .thenByDescending { it.preferred },
 )
 
-internal class StreamSession(private val source: AnimeSource, val choices: List<Video>) {
+internal enum class VideoDecoder(val label: String, val option: String) {
+    Auto("Auto", "mediacodec,mediacodec-copy"),
+    Hardware("Hardware", "mediacodec"),
+    Copy("Hardware · copy", "mediacodec-copy"),
+    Software("Software", "no"),
+}
+
+internal fun shouldRetrySoftware(decoder: VideoDecoder, retried: Boolean, decoderError: Boolean) =
+    decoder == VideoDecoder.Auto && decoderError && !retried
+
+internal class StreamSession(
+    private val source: AnimeSource,
+    choices: List<Video>,
+    private var loadAlternatives: (suspend () -> List<Video>)? = null,
+) {
+    var choices = choices
+        private set
+
+    suspend fun recover(): Boolean {
+        while (true) {
+            val candidate = nextFallbackChoice()
+            if (candidate == null) {
+                val load = loadAlternatives ?: return false
+                loadAlternatives = null
+                choices = (choices + load()).distinctBy(::videoKey)
+                continue
+            }
+            try {
+                switchTo(candidate)
+                return true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The failed candidate is already marked tried.
+                continue
+            }
+        }
+    }
+
     val id = UUID.randomUUID().toString()
     lateinit var selected: Video
         private set

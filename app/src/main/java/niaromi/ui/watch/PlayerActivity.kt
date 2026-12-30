@@ -26,6 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -120,8 +121,21 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         showControls()
     }
 
+    private val playerPrefs by lazy { getSharedPreferences("video_player", MODE_PRIVATE) }
+    private val decoder by lazy {
+        VideoDecoder.entries.firstOrNull { it.name == playerPrefs.getString("decoder", null) } ?: VideoDecoder.Auto
+    }
+    private var softwareRetry = false
+
+    @Volatile private var decoderError = false
+
     @Volatile private var issue: String? = null
     override fun logMessage(prefix: String, level: Int, text: String) {
+        if (level <= MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR &&
+            (prefix.startsWith("vd") || "mediacodec" in text.lowercase() || "video decoder" in text.lowercase())
+        ) {
+            decoderError = true
+        }
         val reason = when {
             "HTTP error" in text -> Regex("HTTP error [0-9]{3}").find(text)?.value ?: "HTTP error"
             "timed out" in text -> "Network timeout"
@@ -215,6 +229,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                     ?: 0
                 ).toLong()
         }
+        softwareRetry = savedInstanceState?.getBoolean("softwareRetry") == true
         playing = savedInstanceState?.getBoolean("playing") ?: true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -318,7 +333,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         option("profile", "fast")
         option("vo", "gpu")
         option("idle", "yes")
-        option("hwdec", "mediacodec,mediacodec-copy")
+        option("hwdec", if (softwareRetry) VideoDecoder.Software.option else decoder.option)
         option("framedrop", "vo")
         option("scale", "bilinear")
         option("cscale", "bilinear")
@@ -586,16 +601,43 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
         )
     }
 
+    private fun restartPlayer() {
+        switching = true
+        saveTime()
+        recreate()
+    }
+
     private fun tryAutoFallback(): Boolean {
+        if (switching || isFinishing || isDestroyed) return true
+        if (shouldRetrySoftware(decoder, softwareRetry, decoderError)) {
+            softwareRetry = true
+            Toast.makeText(this, "Retrying with software decoding…", Toast.LENGTH_SHORT).show()
+            restartPlayer()
+            return true
+        }
         val streams = session ?: return false
-        if (!streams.automatic || switching || choosing || isFinishing || isDestroyed) return false
-        val next = streams.nextFallbackChoice() ?: return false
-        Toast.makeText(
-            this,
-            "Trying ${next.videoTitle.ifBlank { "another stream" }}…",
-            Toast.LENGTH_SHORT,
-        ).show()
-        changeQuality(next)
+        if (!streams.automatic) return false
+        switching = true
+        Toast.makeText(this, "Checking other streams…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val recovered = try {
+                kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                    withContext(Dispatchers.IO) { streams.recover() }
+                } == true
+            } catch (_: Exception) {
+                coroutineContext.ensureActive()
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+            if (isDestroyed || isFinishing) return@launch
+            if (recovered) {
+                restartPlayer()
+            } else {
+                switching = false
+                fail()
+            }
+        }
         return true
     }
 
@@ -646,6 +688,9 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
             add("Subtitle delay")
             add("Audio delay")
             add("Video fit")
+            val current = if (softwareRetry) "Auto (software)" else decoder.label
+            add("Decoder · $current")
+            if (session != null) add("Test current server")
             if (canDownload) add(downloadLabel)
         }
         sheetState.value = PlayerSheet.Choices(
@@ -671,7 +716,33 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                             sheetState.value = null
                         },
                     )
-                    5 -> {
+                    5 -> sheetState.value = PlayerSheet.Choices(
+                        title = "Video decoder",
+                        options = VideoDecoder.entries.map { it.label },
+                        selectedIndex = decoder.ordinal,
+                        onSelect = { choice ->
+                            val next = VideoDecoder.entries[choice]
+                            sheetState.value = null
+                            if (next != decoder || softwareRetry) {
+                                softwareRetry = false
+                                playerPrefs.edit { putString("decoder", next.name) }
+                                restartPlayer()
+                            }
+                        },
+                    )
+                    6 -> {
+                        sheetState.value = null
+                        val active = session?.activeVideo ?: return@Choices
+                        Toast.makeText(this, "Testing server…", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            videoCheck(CheckStage.Server, { result ->
+                                Toast.makeText(this@PlayerActivity, result.summary, Toast.LENGTH_LONG).show()
+                            }) {
+                                probeServer(appGraph.networkHelper.client, active)
+                            }
+                        }
+                    }
+                    7 -> {
                         sheetState.value = null
                         val epKey = episode ?: return@Choices
                         if (isDownloadingState.value) {
@@ -788,6 +859,12 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     private val refresh = object : Runnable {
         override fun run() {
             if (surface == null || isFinishing || isDestroyed) return
+            if (resumed && playing && shouldRetrySoftware(decoder, softwareRetry, decoderError) &&
+                engine.getPropertyInt("video-params/w") == null && !switching
+            ) {
+                tryAutoFallback()
+                return
+            }
             if (!ready && resumed && playing && !switching && !choosing &&
                 uri.scheme !in listOf("content", "file")
             ) {
@@ -821,7 +898,11 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                                 uri.scheme !in listOf("content", "file")
                             waitingSince = if (waiting) waitingSince ?: now else null
                             val elapsed = now - (waitingSince ?: now)
-                            adapt(now, elapsed)
+                            if (elapsed >= 20_000L && session?.automatic == true && !choosing) {
+                                tryAutoFallback()
+                            } else {
+                                adapt(now, elapsed)
+                            }
                             hud.retry = elapsed >= 20000L
                             val target = bufferSeconds(elapsed)
                             if (bufferTarget != target && ready) {
@@ -853,7 +934,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
 
     override fun event(eventId: Int, data: MPVNode) {
         root.post {
-            if (surface == null || isFinishing) return@post
+            if (surface == null || isFinishing || switching) return@post
             when (eventId) {
                 mpvEvent.MPV_EVENT_FILE_LOADED -> {
                     ready = true
@@ -867,7 +948,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
                 }
                 mpvEvent.MPV_EVENT_END_FILE -> {
                     if (!ready || data["file_error"] != null) {
-                        if (!ready && tryAutoFallback()) return@post
+                        if (tryAutoFallback()) return@post
                         fail()
                     } else {
                         ended = true
@@ -973,6 +1054,7 @@ class PlayerActivity : BaseActivity(), MPV.EventObserver, MPV.LogObserver {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("position", position)
         outState.putBoolean("playing", playing)
+        outState.putBoolean("softwareRetry", softwareRetry)
         super.onSaveInstanceState(outState)
     }
 }

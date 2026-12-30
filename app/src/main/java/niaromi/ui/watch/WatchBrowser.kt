@@ -338,7 +338,7 @@ internal fun WatchBrowser(
                 val hosts = source.streams(ep, origin.plugin.legacy)
                 val videos = source.videos(hosts, quickPlay = true)
                 check(videos.isNotEmpty()) { "No streams for this episode" }
-                val session = StreamSession(source, videos)
+                val session = StreamSession(source, videos) { source.videos(hosts) }
                 session.start(kbps, maxHeight)
                 return session
             }
